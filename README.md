@@ -1,4 +1,6 @@
-# World Describer — An AI That Describes the World Out Loud
+# Nazra — An AI That Describes the World Out Loud
+
+**Nazra** (نظرة, "a look") is the name of the app and the project. The GitHub repo is still called `world-describer`. Final plan: [docs/Nazra_Final_Plan.pdf](docs/Nazra_Final_Plan.pdf). Design and colour palette: [docs/DESIGN.md](docs/DESIGN.md).
 
 Course project: **Multimedia Database and Image Processing, Fall 2026 / 2027**
 Faculty of Engineering and Technology, Department of Computer and Communication.
@@ -36,12 +38,12 @@ The MX130 is treated as unusable for AI. Nour and Rana develop against **mocks o
 
 | Flow | Path |
 |---|---|
-| Video in | Flutter app → (WebRTC) MediaMTX → Frame grabber (Rana) → CV + OCR + YOLO + CLIP → Postgres / pgvector |
+| Video in | Flutter app → (WebRTC) MediaMTX → Frame grabber (Rana) → CV + OCR + object labels (YOLO optional + CLIP) + CLIP embedding → JPEG on disk + Postgres / pgvector |
 | Question in | Flutter app → (audio) FastAPI (Malak) → Whisper → translate / embed → hybrid search over Postgres / pgvector |
 | Answer out | Retrieved frames → VLM (answers only from those frames) → safety filter → text answer → spoken by `flutter_tts` in the app |
 | Dashboard | Web dashboard ← REST / WebSocket from FastAPI, plus live view from MediaMTX |
 
-Audio goes to the server as a short recording and Whisper transcribes it there, so the app does not need on-device speech recognition.
+Audio goes to the server as a short recording and Whisper transcribes it there, so the app does not need on-device speech recognition. Kept frames are saved as JPEG files on disk (not inside the database); Postgres stores the file path, time, OCR text, objects and the CLIP embedding. See section 6b.
 
 ### Repository layout
 
@@ -78,19 +80,19 @@ FastAPI generates the OpenAPI spec (`/docs`, `/openapi.json`). Malak shares it i
 - Docker Desktop with WSL2 (for MediaMTX, Postgres, compose)
 - No Ollama. The VLM runs in Python through Hugging Face `transformers` (models download automatically on first use, no login needed)
 - Python (in `backend/.venv`): `fastapi`, `uvicorn[standard]`, `pydantic`, `httpx`, `websockets`, `python-multipart`, `faster-whisper`, `torch` (CUDA build), `transformers`, `accelerate`, `bitsandbytes` (4-bit), `pillow`, `pytest`, `python-dotenv`
-- Tailscale (or a phone hotspot) so the phone can reach the server
+- A way for the phone to reach your PC: the same Wi-Fi or a phone hotspot is enough; Tailscale is only needed if they are on different networks
 
 ### Nour Hamdan (Friend A) — app and dashboard
 - Git, VS Code, Flutter SDK, Android Studio (for the Android SDK), and a real Android phone with USB debugging
 - Flutter packages: `flutter_webrtc`, `flutter_tts`, `record`, `dio`, `web_socket_channel`, `permission_handler`
-- Node.js LTS and Vite for the dashboard, with `hls.js` or a WebRTC player for live view, plain JS or React for the UI
+- Node.js LTS and Vite for the dashboard, with **one** live player, either a WebRTC (WHEP) player or `hls.js` (pick one, not both), plain JS or React for the UI
 - Test **Arabic TTS on the phone on day one**
 
 ### Rana Harakeh (Friend B) — vision and database
 - Git, VS Code, Python 3.11
 - Docker Desktop, **or** PostgreSQL 16 with the pgvector extension installed natively if RAM is tight (Docker image: `pgvector/pgvector:pg16`)
-- Python: `opencv-python-headless`, `numpy`, `imagehash`, `ultralytics` (CPU torch), `easyocr` (or `paddleocr`), `open_clip_torch`, `psycopg[binary]`, `pgvector`, `sqlalchemy`, `alembic`, `fastapi`, `uvicorn`, `apscheduler`, `pytest`
-- Optional: Tesseract with Arabic language data as a lighter OCR fallback
+- Python: `opencv-python-headless`, `numpy`, `imagehash`, `ultralytics` (CPU torch), `easyocr` (or `paddleocr`), `open_clip_torch`, `psycopg[binary]`, `pgvector`, `fastapi`, `uvicorn`, `pytest` (optional: `sqlalchemy` + `alembic` for migrations, `apscheduler` for the retention job; a plain SQL file and a background loop are enough)
+- Skip Tesseract unless EasyOCR turns out to be bad at Arabic (then install it with Arabic language data as a fallback)
 - Recommended: FFmpeg (to pull frames from MediaMTX)
 
 ### Shared by everyone
@@ -123,14 +125,14 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 |---|---|---|
 | OpenCV (headless) + NumPy | Frame handling, basic image processing | Yes |
 | imagehash | Skip near-duplicate frames | Yes |
-| Ultralytics YOLO (nano) | Object detection; emits only a generic "person" label | CPU only, fine on sampled frames |
-| EasyOCR (or PaddleOCR) | Text in frames, EN + AR | CPU only, slow but fine on sampled frames |
-| Tesseract + Arabic data (optional) | Lighter OCR fallback | Yes (lightest) |
+| Ultralytics YOLO (nano), optional | Coarse object detection; emits only a generic "person" label. Rana decides whether to keep it (see 6b) | CPU only, fine on sampled frames |
+| EasyOCR (use this one, not PaddleOCR) | Text in frames, EN + AR | CPU only, slow but fine on sampled frames |
+| Tesseract + Arabic data (only if EasyOCR is bad at Arabic) | Lighter OCR fallback | Yes (lightest) |
 | open_clip_torch (CLIP) | Image/text embeddings for semantic search | CPU only, small model, one frame at a time |
 | PostgreSQL 16 + pgvector | Frames, OCR text, objects, embeddings, vector search | Yes, install natively if RAM is tight |
-| psycopg, pgvector, SQLAlchemy, Alembic | DB access and migrations | Yes |
+| psycopg, pgvector (SQLAlchemy/Alembic optional) | DB access (and migrations if used) | Yes |
 | Hybrid search (SQL) | Text match + vector similarity in one score | Yes |
-| APScheduler | Daily retention job deleting old frames | Yes |
+| APScheduler (optional; a background loop also works) | Retention job deleting frames older than 4 hours | Yes |
 | FastAPI + Uvicorn | `/ingest/frame`, `/search`, `/frames` | Yes |
 
 ### Nour — app and dashboard
@@ -154,7 +156,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 | MediaMTX | Receives the WebRTC stream and serves live view | Malak |
 | Docker Desktop (WSL2) | Runs MediaMTX and Postgres via one compose file | Malak (Rana optional; Tight on low RAM) |
 | docker-compose | Starts the whole system in one command | Malak |
-| Tailscale (or phone hotspot) | Lets the phone reach Malak's server | Malak |
+| Same Wi-Fi or phone hotspot (Tailscale only if on different networks) | Lets the phone reach Malak's server | Malak |
 | Git + GitHub, VS Code | Repo and editor | Everyone |
 | Hugging Face | Where models are downloaded from | Malak, Rana (small models only) |
 
@@ -172,6 +174,15 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 
 ---
 
+## 6b. Frame capture, storage and retention (Rana decides, these are the defaults)
+
+- **Capture:** the phone streams continuous video (about 30 frames per second) to MediaMTX. The frame grabber takes about **1 frame per second** as a candidate (`FRAME_SAMPLE_INTERVAL_S`).
+- **Filter:** drop blurry frames (sharpness score) and near-duplicates (imagehash). Only sharp, new frames go on to OCR, object labels and CLIP. Expect a few kept frames per minute. If the CPU falls behind, skip frames instead of queueing them.
+- **Storage:** images are saved as compressed JPEG files (about 960 px on the long side, `FRAME_JPEG_MAX_SIDE`) in `FRAME_STORAGE_DIR`, plus a small thumbnail for the dashboard. They are **not** stored inside Postgres. The database row keeps the file path, timestamp, OCR text, objects and the CLIP embedding. `GET /frames/{id}/image` reads the file.
+- **Why we need the images at all:** the VLM answers from the actual frames at question time, and the dashboard timeline shows thumbnails.
+- **Retention:** a background job deletes files and rows older than `FRAME_RETENTION_HOURS` (default 4). 24 hours would take several GB for little benefit.
+- **Objects (YOLO decision):** the spec requires spotting objects in each frame, but not specifically with YOLO. The COCO-pretrained YOLO nano has no door, stairs or sign class. Keep YOLO nano for coarse labels and the generic "person" label, and add CLIP zero-shot labels (compare each frame with a list of about 50 words such as door, stairs, crosswalk, sign, chair) for the rest. If time or CPU is short, drop YOLO first and use CLIP labels only.
+
 ## 7. Rules
 
 **Repository**
@@ -185,7 +196,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 
 **Privacy / ground rules**
 - No face recognition. YOLO emits only a generic "person" label.
-- A daily job deletes old frames. Keep only what you need.
+- A retention job deletes frames (files and database rows) older than `FRAME_RETENTION_HOURS` (default 4 hours). Keep only what you need.
 - Test only with people who agree.
 
 ---
@@ -295,9 +306,11 @@ Figma mockups for the Flutter app and the dashboard, plus accessibility rules an
 
 ## 11. Decisions and open items
 
+- **Simplified (not needed):** WhisperFlow, Ollama, Tailscale (unless different networks), Tesseract, PaddleOCR (use EasyOCR), SQLAlchemy/Alembic and APScheduler (optional), using both hls.js and a WebRTC player (pick one), Docker for Rana (native Postgres is fine).
+
 - **Final stack decision (Nov 5):** speech to text = **faster-whisper** (Whisper models from Hugging Face; start with `small`, also try `medium` and `large-v3-turbo` for Arabic). Vision-language model = **Hugging Face `transformers`**, 4-bit, `Qwen/Qwen3-VL-2B-Instruct` first, `Qwen/Qwen3-VL-4B-Instruct` as a stretch. **No Ollama.** WhisperFlow was rejected: it is a streaming speech-to-text library (cannot describe images), defaults to an English-only model, and we do not need streaming because the app sends a short recording.
 - **Model choice is settled by measurement, not opinion:** run `test_whisper.py` and `test_vlm.py`, compare Arabic and English quality, speed and VRAM, then keep the best that fits under 5.5 GB total. Gemma 3 4B is only a backup (needs a Hugging Face login and license acceptance).
-- **Why the VLM can be small:** Rana's OCR and YOLO already read text and name objects; both are passed to the VLM together with the frames.
+- **Why the VLM can be small:** Rana's OCR and object labels already read text and name objects; both are passed to the VLM together with the frames.
 - **VRAM:** Qwen3-VL-4B in 4-bit may be too big next to Whisper (one article estimates 4-5 GB, not yet measured). Start with the 2B model. Fallback if bitsandbytes will not install on Windows: `VLM_QUANT=none` with the 2B model in fp16 and Whisper on CPU (`WHISPER_DEVICE=cpu`).
 
 - **Whisper size vs VRAM:** start with `small`; `medium` plus a 3–4 GB VLM may exceed the 5.5 GB budget. Decide after measuring (step 10).

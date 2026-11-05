@@ -12,12 +12,30 @@ Figma file: https://www.figma.com/design/2K7nX6LLX3h6tGWJUwsyQc  (owner: Malak; 
 - Arabic uses mirrored (RTL) layout. Test Arabic TTS on a real phone on day one.
 - Safety: the UI never says "safe"; "Not sure" screen shown when confidence is low.
 
-## Colour tokens (Figma variables, collection "Colors")
-bg `#0B1220` - surface `#141E33` - surface-2 `#1E2B47` - border `#33436B` - text `#FFFFFF` - text-muted `#B4BFD6`
-primary `#FFD60A` - on-primary `#0B1220` - accent `#2EE6A6` - danger `#FF6B6B` - info `#6CB6FF`
-Fonts: Inter (Latin), Noto Sans Arabic (Arabic).
+## App name
+**Nazra** (Arabic: نظرة, "a look / a glance"). Tagline idea: "Your eyes, out loud." Easy to say in English, Arabic and French.
+Nazra is also the project name. The GitHub repo is still called `world-describer`.
+
+## Colour palette v2 (indigo + warm orange) - replaces the navy + yellow palette
+Figma variables, collection "Colors". Same names, new values:
+| name | hex | use |
+|---|---|---|
+| bg | `#0F0D2E` | screen background |
+| surface | `#1A1745` | cards |
+| surface-2 | `#27235E` | inputs, chips, secondary buttons |
+| border | `#3B3689` | outlines |
+| text | `#F7F5FF` | main text |
+| text-muted | `#BDB8E8` | secondary text |
+| primary | `#FF9F43` | main buttons, ask button (gradient `#FFC27A` to `#FF8A2B`, soft orange glow) |
+| on-primary | `#18123A` | text on primary |
+| accent | `#4ADE9A` | success / connected / progress done |
+| danger | `#FF5C7A` | live badge, low confidence |
+| info | `#7DB8FF` | evidence, objects |
+Pulse rings on the Listening screen: `#FF9F43` at 10% and 22% opacity.
+Fonts unchanged: Inter (Latin), Noto Sans Arabic (Arabic).
 
 ## Known tweaks not yet applied
 - Dashboard: first timeline card text ("Pharmacy - open 9 to 5") wraps and makes that card taller; shorten the sample text.
 - Mobile "Listening": "RELEASE TO SEND" label is tight inside the button; reduce to 20 px.
+- Figma still shows the OLD palette and the old name "World Describer" (the Figma tool limit was reached); apply palette v2 and the name Nazra above.
 - Dashboard values (GPU 4.6 / 6.0 GB, sample answers) are placeholders.

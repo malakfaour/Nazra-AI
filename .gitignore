@@ -8,3 +8,4 @@ models/
 backend/clips/
 backend/test_images/
 backend/results/
+data/
