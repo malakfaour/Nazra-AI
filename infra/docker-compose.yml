@@ -1,0 +1,37 @@
+# Start everything infra-side:   docker compose --env-file ../.env up -d
+# (run from /infra; copy ../.env.example to ../.env first)
+name: world-describer
+
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1
+    restart: unless-stopped
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "8554:8554"        # RTSP  (Rana's frame grabber reads rtsp://localhost:8554/phone)
+      - "8889:8889"        # WebRTC / WHIP / WHEP  (phone publishes, dashboard plays)
+      - "8189:8189/udp"    # WebRTC media (ICE)
+      - "8888:8888"        # HLS   (dashboard fallback player)
+      - "9997:9997"        # MediaMTX control API
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wd}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-worlddescriber}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-wd} -d ${POSTGRES_DB:-worlddescriber}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

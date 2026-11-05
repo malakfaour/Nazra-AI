@@ -3,3 +3,8 @@ __pycache__/
 .env
 models/
 *.wav
+*.m4a
+*.mp3
+backend/clips/
+backend/test_images/
+backend/results/

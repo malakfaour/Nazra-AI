@@ -1,0 +1,23 @@
+# MediaMTX config. The phone publishes to path "phone" over WebRTC (WHIP):
+#   POST http://<server-ip>:8889/phone/whip
+# The dashboard plays it via WHEP (http://<server-ip>:8889/phone) or HLS (http://<server-ip>:8888/phone).
+logLevel: info
+
+api: yes
+apiAddress: :9997
+
+rtsp: yes
+rtspAddress: :8554
+
+webrtc: yes
+webrtcAddress: :8889
+webrtcLocalUDPAddress: :8189
+# IMPORTANT: put the address the PHONE uses to reach this PC (Tailscale IP or hotspot/LAN IP), e.g.
+# webrtcAdditionalHosts: [100.101.102.103]
+webrtcAdditionalHosts: []
+
+hls: yes
+hlsAddress: :8888
+
+paths:
+  all_others:

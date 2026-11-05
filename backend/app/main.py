@@ -1,0 +1,96 @@
+"""Visual Q&A assistant backend (Malak). Run from /backend:
+
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+Docs / OpenAPI spec: http://localhost:8000/docs  and  /openapi.json
+MOCK=1 (default) returns canned answers; MOCK=0 runs the real pipeline (needs a GPU).
+"""
+import os
+import tempfile
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+
+from .config import settings
+from .events import hub, now_iso
+from . import pipeline
+from .schemas import AskResponse, HealthResponse, QAItem
+
+app = FastAPI(
+    title="World Describer API",
+    version="0.1.0",
+    description="Ask a spoken question about what the camera recently saw.",
+)
+
+_history: list[QAItem] = []
+
+MOCK_ANSWERS = {
+    "en": "I'm not sure. This is a mock answer.",
+    "ar": "لست متأكدًا. هذه إجابة تجريبية.",
+    "fr": "Je ne suis pas sûr. Ceci est une réponse fictive.",
+}
+MOCK_TRANSCRIPTS = {
+    "en": "What is in front of me?",
+    "ar": "ماذا يوجد أمامي؟",
+    "fr": "Qu'y a-t-il devant moi ?",
+}
+
+
+@app.get("/health", response_model=HealthResponse, tags=["system"])
+async def health() -> HealthResponse:
+    return HealthResponse(status="ok", mock=settings.mock)
+
+
+@app.post("/ask", response_model=AskResponse, tags=["qa"])
+async def ask(
+    audio: Annotated[UploadFile, File(description="Short recording of the question (wav/m4a/mp3)")],
+    language: Annotated[
+        Literal["auto", "en", "ar", "fr"], Form(description="Spoken language, or 'auto' to detect")
+    ] = "auto",
+) -> AskResponse:
+    """Audio in -> transcript, answer, frame ids, confidence out."""
+    if settings.mock:
+        await audio.read()
+        lang = "en" if language == "auto" else language
+        await hub.publish("status", "transcribing")
+        await hub.publish("status", "searching")
+        await hub.publish("status", "answering")
+        result = AskResponse(
+            transcript=MOCK_TRANSCRIPTS[lang],
+            language=lang,
+            answer=MOCK_ANSWERS[lang],
+            frame_ids=[],
+            confidence=0.0,
+        )
+    else:
+        suffix = Path(audio.filename or "q.wav").suffix or ".wav"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await audio.read())
+        try:
+            result = await pipeline.run(tmp.name, language)
+        finally:
+            os.unlink(tmp.name)
+
+    _history.append(QAItem(id=len(_history) + 1, asked_at=now_iso(), **result.model_dump()))
+    await hub.publish("qa", "done", answer=result.answer)
+    await hub.publish("status", "idle")
+    return result
+
+
+@app.get("/qa-history", response_model=list[QAItem], tags=["qa"])
+async def qa_history(limit: int = 50) -> list[QAItem]:
+    """Newest first. Used by the dashboard."""
+    return list(reversed(_history))[:limit]
+
+
+@app.websocket("/events")
+async def events(ws: WebSocket) -> None:
+    """Live status: {type, stage, ts, detail}. Stages: transcribing, searching, answering, idle."""
+    await hub.connect(ws)
+    try:
+        await ws.send_json({"type": "status", "stage": "idle", "ts": now_iso(), "detail": {}})
+        while True:
+            await ws.receive_text()  # keep the socket open; clients don't need to send anything
+    except WebSocketDisconnect:
+        hub.disconnect(ws)
