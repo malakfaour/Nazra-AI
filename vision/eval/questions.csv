@@ -1,0 +1,35 @@
+question,language,search_text,expected_image
+Is the door open or closed?,en,closed door sign,door_closed.png
+What does the sign on the door say?,en,sign hanging on a door,door_closed.png|test1.jpg|private_room.png
+What does the private room sign say?,en,private room,private_room.png
+Where is the emergency exit?,en,emergency exit,assembly_exit.png|exit_sign.png
+Which way is the exit?,en,exit sign with arrow,exit_sign.png|assembly_exit.png
+Where is the assembly point?,en,assembly point,assembly_exit.png
+Is there a stop sign?,en,stop sign,stop_sign.png|blurry_stop.png
+Where are the stairs?,en,stairs,stairs_sign.png
+What is written on the highway sign?,en,highway road sign,highway_signs.png
+Which way is Bur Dubai?,en,bur dubai,highway_signs.png
+Is this area restricted?,en,restricted area,restricted_area.png
+Who is allowed in?,en,authorized personnel only,restricted_area.png
+Which vehicles are allowed?,en,authorized vehicles only,arabic1.jpg
+What is the brand of the honey?,en,organic honey supreme quality,honey_jar.png
+How much honey is in the jar?,en,net weight honey,honey_jar.png
+What drink is in the bottle?,en,tomato juice bottle,tomato_bottle.png
+What are the ingredients?,en,ingredients,tomato_bottle.png
+Is the room dark?,en,dark room with an open door,dark_door.png|private_room.png
+Can I go in here?,en,do not enter,restricted_area.png|arabic1.jpg|test1.jpg
+ما المكتوب على اللافتة؟,ar,what is written on the sign,restricted_area.png|arabic1.jpg|test1.jpg|stop_sign.png|exit_sign.png|stairs_sign.png|assembly_exit.png|highway_signs.png|private_room.png|door_closed.png
+أين مخرج الطوارئ؟,ar,emergency exit,assembly_exit.png|exit_sign.png
+أين نقطة التجمع؟,ar,assembly point,assembly_exit.png
+هل توجد إشارة قف؟,ar,stop sign,stop_sign.png|blurry_stop.png
+أين الدرج؟,ar,stairs,stairs_sign.png
+ماذا يوجد في الجرة؟,ar,honey jar,honey_jar.png
+أين الطريق إلى بر دبي؟,ar,bur dubai,highway_signs.png
+من المسموح له بالدخول؟,ar,authorized personnel only,restricted_area.png
+ما المكتوب على الباب؟,ar,what is written on the door,test1.jpg|door_closed.png|private_room.png
+هل الغرفة مظلمة؟,ar,dark room,dark_door.png|private_room.png
+Where is the pharmacy?,en,,
+Is there a bus coming?,en,,
+Where is the elevator?,en,,
+Is there a red sports car?,en,,
+هل يوجد مصعد؟,ar,is there an elevator,

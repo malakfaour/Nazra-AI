@@ -1,0 +1,86 @@
+[
+  {
+    "image": "arabic1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.95
+  },
+  {
+    "image": "assembly_exit.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.46
+  },
+  {
+    "image": "blurry_stop.png",
+    "stored": false,
+    "reason": "blurry",
+    "seconds": 0.01
+  },
+  {
+    "image": "dark_door.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.59
+  },
+  {
+    "image": "door_closed.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.86
+  },
+  {
+    "image": "exit_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.33
+  },
+  {
+    "image": "highway_signs.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.43
+  },
+  {
+    "image": "honey_jar.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.69
+  },
+  {
+    "image": "private_room.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.29
+  },
+  {
+    "image": "restricted_area.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.87
+  },
+  {
+    "image": "stairs_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.27
+  },
+  {
+    "image": "stop_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.75
+  },
+  {
+    "image": "test1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.2
+  },
+  {
+    "image": "tomato_bottle.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.38
+  }
+]
