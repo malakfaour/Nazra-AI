@@ -18,7 +18,7 @@ from . import pipeline
 from .schemas import AskResponse, HealthResponse, QAItem
 
 app = FastAPI(
-    title="World Describer API",
+    title="Nazra API",
     version="0.1.0",
     description="Ask a spoken question about what the camera recently saw.",
 )

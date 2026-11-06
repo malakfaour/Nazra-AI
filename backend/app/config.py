@@ -26,6 +26,10 @@ class Settings:
     vlm_max_new_tokens: int = int(os.getenv("VLM_MAX_NEW_TOKENS", "120"))
     search_min_score: float = float(os.getenv("SEARCH_MIN_SCORE", "0.25"))
     max_frames: int = int(os.getenv("MAX_FRAMES", "3"))  # frames sent to the VLM per question
+    # "What's in front of me?" questions use the newest frames from the last NOW_WINDOW_S seconds
+    # (no score threshold). Kept frames are sparse when the view does not change, so keep it wide.
+    now_window_s: int = int(os.getenv("NOW_WINDOW_S", "30"))
+    now_frames: int = int(os.getenv("NOW_FRAMES", "2"))
     # MOCK=1: /ask returns canned answers (no GPU needed; what Nour and Rana develop against)
     mock: bool = _flag("MOCK", "1")
     # MOCK_SEARCH=1: use images from TEST_IMAGES_DIR instead of calling Rana's /search

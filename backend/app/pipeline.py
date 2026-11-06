@@ -1,16 +1,55 @@
 """The real /ask pipeline: audio -> Whisper -> search -> VLM -> safety filter -> answer."""
 import asyncio
+from datetime import datetime, timedelta, timezone
 
-from . import safety, stt
+from . import routing, safety, stt
 from .config import settings
 from .events import hub
 from .schemas import AskResponse
-from .search import fetch_image, search_frames
+from .search import Frame, fetch_image, search_frames
 
-STRICTER = (
-    "\n\nIMPORTANT: your previous answer used a forbidden word. Do not use the words safe, "
-    "clear, danger-free or similar. Only state what is visible."
-)
+RETRY_NOTE = {
+    "banned": (
+        "\n\nIMPORTANT: your previous answer used a forbidden word. Do not use the words safe, "
+        "clear, danger-free or similar. Only state what is visible."
+    ),
+    "script": (
+        "\n\nIMPORTANT: your previous answer mixed in words from another language or script. "
+        "Write every word in {lang}. Only copy foreign words when quoting text read from the frames."
+    ),
+    "empty": "\n\nIMPORTANT: your previous answer was empty. Answer in one short sentence.",
+}
+
+
+def _newest_first(frames: list[Frame]) -> list[Frame]:
+    def key(f: Frame) -> datetime:
+        try:
+            return datetime.fromisoformat(f.timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            return datetime.min.replace(tzinfo=timezone.utc)
+
+    return sorted(frames, key=key, reverse=True)
+
+
+async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], float, bool]:
+    """Return (frames, confidence, about_now). Empty frames means "I'm not sure"."""
+    if routing.is_about_now(question, search_text):
+        start = (datetime.now(timezone.utc) - timedelta(seconds=settings.now_window_s)).isoformat(
+            timespec="seconds"
+        )
+        found = await search_frames(search_text, k=max(settings.max_frames, settings.now_frames * 2), start=start)
+        frames = _newest_first(found)[: settings.now_frames]
+        # The answer comes from what the camera sees now, not from a meaning match, so the
+        # score threshold does not apply; report at least the threshold so the app does not
+        # show its "not sure" screen for a real answer.
+        top = max((f.score for f in frames), default=0.0)
+        return frames, (max(top, settings.search_min_score) if frames else 0.0), True
+
+    frames = await search_frames(search_text, k=settings.max_frames)
+    top = max((f.score for f in frames), default=0.0)
+    if top < settings.search_min_score:
+        return [], top, False
+    return frames, top, False
 
 
 async def run(audio_path: str, language: str) -> AskResponse:
@@ -23,30 +62,33 @@ async def run(audio_path: str, language: str) -> AskResponse:
     await hub.publish("status", "searching", transcript=text)
     # CLIP search works best in English
     search_text = text if lang == "en" else await asyncio.to_thread(stt.translate_to_english, audio_path)
-    frames = await search_frames(search_text, k=settings.max_frames)
-    top = max((f.score for f in frames), default=0.0)
+    frames, confidence, about_now = await _find_frames(text, search_text)
 
-    if not frames or top < settings.search_min_score:
+    if not frames:
         return AskResponse(
-            transcript=text, language=lang, answer=safety.not_sure(lang), frame_ids=[], confidence=top
+            transcript=text, language=lang, answer=safety.not_sure(lang), frame_ids=[], confidence=confidence
         )
 
-    await hub.publish("status", "answering", frames=[f.id for f in frames])
+    await hub.publish("status", "answering", frames=[f.id for f in frames], about_now=about_now)
     from .vlm import ask_vlm
 
     images = [await fetch_image(f) for f in frames]
     prompt = safety.build_user_prompt(text, lang, frames)
-    answer, blocked = "", True
+    # words the answer may quote even if they are in another script (signs, the question itself)
+    allowed = " ".join([text, *(f.ocr_text for f in frames)])
+    answer, issue = "", "empty"
     for _ in range(2):  # one retry with a stricter prompt if the filter fires
         raw = await ask_vlm(prompt, images)
-        answer, blocked = safety.review(raw, lang)
-        if not blocked:
+        issue = safety.problem(raw, lang, allowed)
+        if issue is None:
+            answer = raw.strip()
             break
-        prompt += STRICTER
+        prompt += RETRY_NOTE[issue].format(lang=safety.LANG_NAMES.get(lang, "English"))
+    blocked = issue is not None
     return AskResponse(
         transcript=text,
         language=lang,
-        answer=answer,
+        answer=safety.not_sure(lang) if blocked else answer,
         frame_ids=[f.id for f in frames],
-        confidence=0.0 if blocked else min(1.0, top),
+        confidence=0.0 if blocked else min(1.0, confidence),
     )

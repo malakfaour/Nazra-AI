@@ -130,3 +130,91 @@ async def test_search_client_parses_contract(monkeypatch):
 
     frames = await search.search_frames("door", k=2, transport=httpx.MockTransport(handler))
     assert frames[0].id == 7 and frames[0].objects == ["door"]
+
+
+# --- routing: questions about NOW use the newest frames, not the score threshold ---
+
+from app import routing
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "What's in front of me?",
+        "What do you see right now?",
+        "What am I holding?",
+        "ماذا يوجد أمامي؟",
+        "شو في قدامي",
+        "Qu'y a-t-il devant moi ?",
+    ],
+)
+def test_now_questions(q):
+    assert routing.is_about_now(q)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "What was written on the door I just passed?",
+        "What did that sign say?",
+        "What does the sign say?",  # no cue: hybrid search
+        "ماذا كان مكتوب على الباب الذي مررت به؟",
+        "ما هو المكان",  # 'كان' inside 'المكان' must not count as past
+        "Qu'est-ce qui était écrit sur la porte ?",
+    ],
+)
+def test_not_now_questions(q):
+    assert not routing.is_about_now(q)
+
+
+def test_now_question_uses_newest_frames_even_with_low_score(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("what is in front of me", "en", 0.99))
+    got = {}
+
+    async def fake_search(text, k=3, start=None, **kw):
+        got["start"] = start
+        return [
+            search.Frame(id=1, timestamp="2026-11-05T20:00:01+00:00", score=0.10, image_url="/f/1"),
+            search.Frame(id=3, timestamp="2026-11-05T20:00:09+00:00", score=0.05, image_url="/f/3"),
+            search.Frame(id=2, timestamp="2026-11-05T20:00:05+00:00", score=0.12, image_url="/f/2"),
+        ]
+
+    async def fake_vlm(prompt, images, **kw):
+        return "A wooden door."
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    monkeypatch.setattr(vlm, "ask_vlm", fake_vlm)
+    body = post_ask("en").json()
+    assert got["start"] is not None  # time filter applied
+    assert body["frame_ids"] == [3, 2]  # newest NOW_FRAMES frames
+    assert body["answer"] == "A wooden door."
+    assert body["confidence"] >= settings.search_min_score
+
+
+def test_now_question_with_no_recent_frames_is_not_sure(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("what is in front of me", "en", 0.99))
+
+    async def fake_search(text, k=3, **kw):
+        return []
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    body = post_ask("en").json()
+    assert body["answer"] == safety.not_sure("en") and body["confidence"] == 0.0
+
+
+def test_mixed_script_answer_is_retried_with_language_note(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("ماذا مكتوب على اللافتة", "ar", 0.98))
+    calls = []
+
+    async def fake_search(text, k=3, **kw):
+        return [frame()]
+
+    async def fake_vlm(prompt, images, **kw):
+        calls.append(prompt)
+        return "لا有任何 نص" if len(calls) == 1 else "تقول اللافتة EXIT."
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    monkeypatch.setattr(vlm, "ask_vlm", fake_vlm)
+    body = post_ask("ar").json()
+    assert len(calls) == 2 and "Write every word in Arabic" in calls[1]
+    assert body["answer"] == "تقول اللافتة EXIT."  # EXIT is OCR text, so it may be quoted

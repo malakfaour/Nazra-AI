@@ -1,1 +1,1 @@
-"""World Describer backend."""
+"""Nazra backend."""
