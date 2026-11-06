@@ -95,6 +95,7 @@ def test_arabic_question_searches_in_english(real_mode, monkeypatch):
 
 
 async def test_ask_vlm_strips_think_and_uses_generate(monkeypatch):
+    monkeypatch.setattr(settings, "vlm_provider", "local")
     seen = {}
 
     def fake_generate(prompt, images, model_id, system):

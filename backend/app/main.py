@@ -3,7 +3,7 @@
     uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 Docs / OpenAPI spec: http://localhost:8000/docs  and  /openapi.json
-MOCK=1 (default) returns canned answers; MOCK=0 runs the real pipeline (needs a GPU).
+MOCK=1 (default) returns canned answers; MOCK=0 runs the real pipeline (Whisper on CPU + Gemini; set GEMINI_API_KEY).
 """
 import os
 import tempfile

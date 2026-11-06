@@ -40,8 +40,20 @@ _NOT_SURE = {
 }
 
 
+_UNAVAILABLE = {
+    "en": "Sorry, I can't answer right now. Please try again in a moment.",
+    "ar": "عذرًا، لا أستطيع الإجابة الآن. حاول مرة أخرى بعد قليل.",
+    "fr": "Désolé, je ne peux pas répondre pour le moment. Réessayez dans un instant.",
+}
+
+
 def not_sure(lang: str) -> str:
     return _NOT_SURE.get(lang, _NOT_SURE["en"])
+
+
+def unavailable(lang: str) -> str:
+    """Spoken when the vision model cannot be reached (network, API key, rate limit)."""
+    return _UNAVAILABLE.get(lang, _UNAVAILABLE["en"])
 
 
 def violates(text: str) -> bool:

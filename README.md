@@ -17,7 +17,7 @@ A voice assistant with eyes for blind and visually impaired people. A phone came
 |---|---|---|
 | **Friend A** | **Nour Hamdan** | Flutter app (streaming, mic, TTS, accessibility), dashboard live view and Q&A history |
 | **Friend B** | **Rana Harakeh** | Frame selection, OCR, YOLO, CLIP, PostgreSQL/pgvector, hybrid search, ingestion API, retention job, dashboard frame timeline, speed and search tests |
-| **Friend C** | **Malak Faour** | FastAPI, Whisper, VLM, Q&A pipeline, EN/AR, safety layer, GPU budget, docker-compose and MediaMTX, accuracy testing |
+| **Friend C** | **Malak Faour** | FastAPI, Whisper, vision model (Gemini API), Q&A pipeline, EN/AR, safety layer, docker-compose and MediaMTX, accuracy testing |
 
 > The project plan PDF calls Malak "Malak". In this README she is Friend C.
 > The frame timeline was moved to Rana (Friend B) to lighten Nour (Friend A), who has Flutter plus the dashboard. Adjust if needed.
@@ -26,11 +26,11 @@ A voice assistant with eyes for blind and visually impaired people. A phone came
 
 | Person | Machine | What it can run |
 |---|---|---|
-| Malak (C) | RTX 4050, 6 GB VRAM | Whisper + one quantized VLM together. Keep total under about **5.5 GB VRAM** (check with `nvidia-smi`). |
+| Malak (C) | RTX 4050, 6 GB VRAM | Backend + Whisper small on the **CPU**. The vision model runs in the cloud (Gemini), so the GPU is only needed for the optional offline fallback (section 10e). |
 | Nour (A) | MX130, 2 GB | No AI models. Flutter, Android Studio, Node, Vite. RAM is the limit, not the GPU. Use a **real phone**, skip the emulator. |
 | Rana (B) | MX130, 2 GB | YOLO nano, OCR, CLIP, Postgres, all on **CPU**. Process sampled frames, not every frame. Install Postgres natively if RAM is tight. |
 
-The MX130 is treated as unusable for AI. Nour and Rana develop against **mocks of `/ask`**; only Malak's GPU runs Whisper and the VLM.
+The MX130 is treated as unusable for AI. Nour and Rana develop against **mocks of `/ask`**. Whisper runs on Malak's PC; the vision model is Google's Gemini API.
 
 ---
 
@@ -40,7 +40,7 @@ The MX130 is treated as unusable for AI. Nour and Rana develop against **mocks o
 |---|---|
 | Video in | Flutter app → (WebRTC) MediaMTX → Frame grabber (Rana) → CV + OCR + object labels (YOLO optional + CLIP) + CLIP embedding → JPEG on disk + Postgres / pgvector |
 | Question in | Flutter app → (audio) FastAPI (Malak) → Whisper → translate / embed → hybrid search over Postgres / pgvector |
-| Answer out | Retrieved frames → VLM (answers only from those frames) → safety filter → text answer → spoken by `flutter_tts` in the app |
+| Answer out | Retrieved frames → vision model, Gemini API (answers only from those frames) → safety filter → text answer → spoken by `flutter_tts` in the app |
 | Dashboard | Web dashboard ← REST / WebSocket from FastAPI, plus live view from MediaMTX |
 
 Audio goes to the server as a short recording and Whisper transcribes it there, so the app does not need on-device speech recognition. Kept frames are saved as JPEG files on disk (not inside the database); Postgres stores the file path, time, OCR text, objects and the CLIP embedding. See section 6b.
@@ -76,10 +76,11 @@ FastAPI generates the OpenAPI spec (`/docs`, `/openapi.json`). Malak shares it i
 ## 4. What each person installs
 
 ### Malak Faour (Friend C) — AI and backend
-- Git, VS Code, Python 3.11, latest NVIDIA driver
+- Git, VS Code, Python 3.11
 - Docker Desktop with WSL2 (for MediaMTX, Postgres, compose)
-- No Ollama. The VLM runs in Python through Hugging Face `transformers` (models download automatically on first use, no login needed)
-- Python (in `backend/.venv`): `fastapi`, `uvicorn[standard]`, `pydantic`, `httpx`, `websockets`, `python-multipart`, `faster-whisper`, `torch` (CUDA build), `transformers`, `accelerate`, `bitsandbytes` (4-bit), `pillow`, `pytest`, `python-dotenv`
+- A **Gemini API key** from https://aistudio.google.com/apikey, pasted into `.env` as `GEMINI_API_KEY` (never commit it)
+- Python (in `backend/.venv`, `pip install -r requirements.txt`): `fastapi`, `uvicorn[standard]`, `pydantic`, `httpx`, `websockets`, `python-multipart`, `faster-whisper`, `pillow`, `pytest`, `python-dotenv`. **No PyTorch needed.**
+- Optional offline fallback only: NVIDIA driver, PyTorch with CUDA and `requirements-local.txt` (section 10e)
 - A way for the phone to reach your PC: the same Wi-Fi or a phone hotspot is enough; Tailscale is only needed if they are on different networks
 
 ### Nour Hamdan (Friend A) — app and dashboard
@@ -112,12 +113,10 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 | httpx | Calls Rana's `/search` from `/ask` | Yes | N/A |
 | websockets | `WS /events` live status | Yes | N/A |
 | python-multipart | Receives uploaded audio | Yes | N/A |
-| faster-whisper | Speech to text EN/AR (small, then medium, `int8_float16`) | Yes (GPU) | CPU only, not needed |
-| PyTorch (CUDA) | Runs models on GPU | Yes (GPU) | CPU build only |
-| transformers | Loads and runs the VLM (Hugging Face) | Yes | N/A |
-| bitsandbytes + accelerate | 4-bit quantization so the VLM fits in VRAM | Yes (GPU) | No |
-| VLM from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct`, 4-bit | Answers from retrieved frames only | Yes, must share the 5.5 GB budget with Whisper (measure it) | No, use mock answers |
-| Safety layer (code) | System prompt, banned-word filter, "I'm not sure" fallback | Yes | N/A |
+| faster-whisper (`small`, `int8`) | Speech to text EN/AR + translation to English for search | Yes (**CPU**, 0.45 GB) | CPU only, not needed |
+| Gemini API (`gemini-3.5-flash-lite`) via httpx | Vision model: answers from retrieved frames only | Yes (cloud, needs internet + API key) | N/A |
+| Optional fallback: PyTorch + transformers + `Qwen/Qwen3-VL-2B-Instruct` 4-bit | Offline vision model (section 10e) | Yes (GPU, ~9 GB disk) | No |
+| Safety layer (code) | System prompt, banned-word filter, mixed-script check, "I'm not sure" fallback | Yes | N/A |
 | pytest, python-dotenv | Tests, 30-question accuracy test, `.env` | Yes | Yes |
 
 ### Rana — vision and database
@@ -158,7 +157,8 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 | docker-compose | Starts the whole system in one command | Malak |
 | Same Wi-Fi or phone hotspot (Tailscale only if on different networks) | Lets the phone reach Malak's server | Malak |
 | Git + GitHub, VS Code | Repo and editor | Everyone |
-| Hugging Face | Where models are downloaded from | Malak, Rana (small models only) |
+| Hugging Face | Where Whisper (Malak) and CLIP / OCR models (Rana) are downloaded from | Malak, Rana |
+| Google AI Studio | Gemini API key for the vision model | Malak |
 
 ---
 
@@ -166,7 +166,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 
 | When | Goal |
 |---|---|
-| Week 1 | **Contract.** OpenAPI spec and mock endpoints. Everyone sets up their environment. Nour streams a phone camera to MediaMTX. Rana saves a test image with OCR text to the DB. Malak runs Whisper and the VLM on her GPU and measures VRAM. |
+| Week 1 | **Contract.** OpenAPI spec and mock endpoints. Everyone sets up their environment. Nour streams a phone camera to MediaMTX. Rana saves a test image with OCR text to the DB. Malak runs Whisper (CPU) and the Gemini vision model and measures speed and answer quality. |
 | Weeks 2–3 | Each part works alone against mocks. |
 | Week 4 | **Integration.** Phone → stream → DB → question → spoken answer. |
 | Week 5 | Test and harden: latency, search quality, answer accuracy (~30 EN/AR test questions), safety wording, retention job. |
@@ -198,6 +198,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 - No face recognition. YOLO emits only a generic "person" label.
 - A retention job deletes frames (files and database rows) older than `FRAME_RETENTION_HOURS` (default 4 hours). Keep only what you need.
 - Test only with people who agree.
+- **Cloud vision model:** at question time only the 1-3 retrieved frames (downscaled JPEG) and the question text are sent to Google's Gemini API; nothing is sent while just streaming. On the free tier, Google's terms allow prompts and images to be used to improve its products (and seen by human reviewers); a billing-enabled project does not. Check the current terms, avoid filming faces where possible, and ask the instructor whether this is acceptable.
 
 ---
 
@@ -205,29 +206,30 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 
 | Source | How |
 |---|---|
-| Hugging Face (huggingface.co) | Source for every model we use. faster-whisper (Whisper) and transformers (VLM) download from here automatically on first use; files are cached in `C:\Users\<you>\.cache\huggingface` |
+| Hugging Face (huggingface.co) | Whisper (and Rana's CLIP model) download from here automatically on first use; files are cached in `C:\Users\<you>\.cache\huggingface` |
+| Google AI Studio (aistudio.google.com) | Gemini API key. The vision model runs on Google's servers, nothing to download. |
 
 ---
 
 ## 9. Malak's step-by-step
 
-> If you start with just one thing, do steps 1 and 2. They tell you quickly whether the GPU setup works.
+> Since Nov 6 the vision model is the Gemini API and Whisper runs on the CPU, so no GPU setup is needed. Steps marked (fallback) only matter for the offline option in section 10e.
 
 **Day 1 — environment**
-1. Update the NVIDIA driver, run `nvidia-smi` to confirm the GPU is visible.
+1. (fallback) Update the NVIDIA driver, run `nvidia-smi` to confirm the GPU is visible.
 2. Install Git, VS Code, Python 3.11, Docker Desktop (WSL2 backend).
 3. Create the shared GitHub repo with `/backend /vision /app /dashboard /infra`, invite Nour and Rana.
-4. Create a venv and install fastapi, uvicorn[standard], pydantic, httpx, python-multipart, websockets, faster-whisper, pytest, python-dotenv, plus PyTorch with CUDA (pytorch.org selector).
+4. Create a venv in `backend/` and `pip install -r requirements.txt` (no PyTorch).
 
 **Day 2 — test Whisper**
-5. 20-line script: transcribe one English and one Arabic clip with faster-whisper (`small`, then `medium`, `compute_type="int8_float16"`).
-6. Record time taken and VRAM used (`nvidia-smi`) for each.
+5. Record one English and one Arabic question into `backend/clips/`, then `python test_whisper.py clips/en.m4a clips/ar.m4a` (Whisper `small` on the CPU; prints transcript, English translation and timings).
+6. Only if the Arabic transcript is poor: add `--models small large-v3-turbo` (~1.6 GB more) and compare.
 
-**Day 3 — test VLMs**
-7. `pip install -r requirements.txt` (adds transformers, accelerate, bitsandbytes, pillow). Then `pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124` (Qwen3-VL needs torchvision, matching torch 2.6.0+cu124). The VLM is `Qwen/Qwen3-VL-2B-Instruct` from Hugging Face (no login needed, ~4.3 GB download). It downloads automatically when `test_vlm.py` first runs.
+**Day 3 — test the vision model**
+7. Create a Gemini API key at https://aistudio.google.com/apikey and put it in `.env` (`GEMINI_API_KEY=...`, `VLM_PROVIDER=gemini`).
 8. Prepare ~10 test images: a sign, a door, a product label, a street scene, some with Arabic text.
-9. Ask the model the same questions in English and Arabic. Note quality, speed and VRAM; rate each answer.
-10. Run Whisper and the VLM together; confirm total stays under ~5.5 GB.
+9. `python test_vlm.py`: asks the same questions in English and Arabic for every image and saves `results/vlm_results_<date>-<time>.csv`. Rate each answer (0/1/2).
+10. Compare with the earlier local Qwen3-VL-2B run (`results/vlm_results.csv`, Nov 5) for the test-results slide.
 
 **Days 4–5 — contract and skeleton**
 11. FastAPI skeleton with `/ask`, `/events`, `/health` returning mock data; let FastAPI generate the OpenAPI spec.
@@ -282,18 +284,21 @@ returns `{transcript, language, answer, frame_ids, confidence}`.
 
 ## 10c. Real pipeline (Malak) and proposed `/search` contract
 
-Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client for Rana's `/search`), `vlm.py` (Hugging Face transformers, 4-bit), `safety.py` (system prompt, banned-word filter, mixed-script check, "I'm not sure"), `routing.py` (now vs. memory questions), `pipeline.py` (ties them together).
+Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client for Rana's `/search`), `vlm.py` (Gemini API by default, local Hugging Face model as fallback), `safety.py` (system prompt, banned-word filter, mixed-script check, "I'm not sure"), `routing.py` (now vs. memory questions), `pipeline.py` (ties them together).
 
 **Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. If no frame is recent, the answer is "I'm not sure". Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
 
-**Mixed-script check.** The 2B model sometimes leaks Chinese or English words into Arabic answers ("ولا有任何 نص", "مirror"). In the Day 3 benchmark that was 9 of 18 Arabic answers. `safety.problem()` flags any CJK/Cyrillic/Thai/Hangul text, Latin words in Arabic answers, and Arabic words in English/French answers. Words that appear in the frames' OCR text or in the question are allowed, so signs can still be quoted exactly. A flagged answer is retried once with a "write every word in <language>" note, then replaced by "I'm not sure".
+**Cannot reach the vision model** (no internet, bad key, rate limit): the answer is "Sorry, I can't answer right now. Please try again in a moment." (EN/AR/FR) and `WS /events` sends stage `error`. One automatic retry on HTTP 429/500/503.
+
+**Mixed-script check.** The local 2B model sometimes leaks Chinese or English words into Arabic answers ("ولا有任何 نص", "مirror"). In the Day 3 benchmark that was 9 of 18 Arabic answers. `safety.problem()` flags any CJK/Cyrillic/Thai/Hangul text, Latin words in Arabic answers, and Arabic words in English/French answers. Words that appear in the frames' OCR text or in the question are allowed, so signs can still be quoted exactly. A flagged answer is retried once with a "write every word in <language>" note, then replaced by "I'm not sure".
 
 Test the real pipeline without Rana's service: put images in `backend/test_images/` (git-ignored, they may contain people), then in `.env` set `MOCK=0` and `MOCK_SEARCH=1`, run uvicorn, and POST a recorded question to `/ask`.
 
 Benchmarks (Day 2/3), from `/backend`:
 ```
-python test_whisper.py clips/en.m4a clips/ar.m4a --models small medium
-python test_vlm.py
+python test_whisper.py clips/en.m4a clips/ar.m4a
+python test_vlm.py                      # Gemini (needs GEMINI_API_KEY)
+python test_vlm.py --provider local     # offline fallback, see 10e
 ```
 
 **Proposed contract for Rana's `POST /search` (to agree and freeze):**
@@ -308,16 +313,25 @@ Plus `GET /frames/{id}/image` returning the JPEG bytes (needed so the VLM can se
 
 Figma mockups for the Flutter app and the dashboard, plus accessibility rules and colour tokens: see [docs/DESIGN.md](docs/DESIGN.md).
 
+## 10e. Optional offline fallback: local vision model
+
+The default is Gemini. If there is no internet at the demo, the same pipeline can run the vision model locally on the RTX 4050 (`VLM_PROVIDER=local`). This costs about **9 GB of disk** (PyTorch ~4.4 GB + `Qwen/Qwen3-VL-2B-Instruct` ~4.3 GB) and was measured on Nov 5 at 1–7 s per answer, with weak Arabic (9 of 18 answers mixed in other scripts before the check).
+
+```
+pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+pip install -r requirements-local.txt
+```
+Then in `.env`: `VLM_PROVIDER=local` (the model downloads on first use). Install it only if you need it; recording a backup demo video is cheaper.
+
 ## 11. Decisions and open items
 
 - **Simplified (not needed):** WhisperFlow, Ollama, Tailscale (unless different networks), Tesseract, PaddleOCR (use EasyOCR), SQLAlchemy/Alembic and APScheduler (optional), using both hls.js and a WebRTC player (pick one), Docker for Rana (native Postgres is fine).
 
-- **Final stack decision (Nov 5):** speech to text = **faster-whisper** (Whisper models from Hugging Face; start with `small`, also try `medium` and `large-v3-turbo` for Arabic). Vision-language model = **Hugging Face `transformers`**, 4-bit, `Qwen/Qwen3-VL-2B-Instruct`. The 4B model was dropped (8.9 GB download, too much disk for the gain). **No Ollama.** WhisperFlow was rejected: it is a streaming speech-to-text library (cannot describe images), defaults to an English-only model, and we do not need streaming because the app sends a short recording.
-- **Model choice is settled by measurement, not opinion:** run `test_whisper.py` and `test_vlm.py`, compare Arabic and English quality, speed and VRAM, then keep the best that fits under 5.5 GB total. Gemma 3 4B is only a backup (needs a Hugging Face login and license acceptance).
+- **Stack change (Nov 6): cloud vision model.** The vision model is now the **Gemini API** (`gemini-3.5-flash-lite`, `VLM_PROVIDER=gemini`) instead of a local model, to save about 8.5 GB of disk (PyTorch + Qwen3-VL-2B) and for better Arabic and text reading. Whisper `small` stays local and runs on the CPU. Trade-offs: needs internet and an API key during the demo, and frames leave the PC (see Rules → Privacy). The local Qwen3-VL-2B path stays in the code as an optional fallback (10e). The 4B model was dropped earlier (8.9 GB download).
+- **Final stack decision (Nov 5, updated Nov 6):** speech to text = **faster-whisper** `small` on the CPU (try `large-v3-turbo` only if Arabic is poor). Vision model = Gemini API. **No Ollama.** WhisperFlow was rejected: it is a streaming speech-to-text library (cannot describe images), defaults to an English-only model, and we do not need streaming because the app sends a short recording.
+- **Measure, then present:** run `test_whisper.py` and `test_vlm.py`, and compare Gemini with the Nov 5 local Qwen3-VL-2B results (quality, speed, Arabic) in the test results.
 - **Why the VLM can be small:** Rana's OCR and object labels already read text and name objects; both are passed to the VLM together with the frames.
-- **VRAM:** the 2B model in 4-bit plus Whisper must stay under ~5.5 GB (measure with `test_vlm.py`, which reports peak VRAM). Fallback if bitsandbytes will not install on Windows: `VLM_QUANT=none` with the 2B model in fp16 and Whisper on CPU (`WHISPER_DEVICE=cpu`).
-
-- **Whisper size vs VRAM:** start with `small`; `medium` plus a 3–4 GB VLM may exceed the 5.5 GB budget. Decide after measuring (step 10).
+- **Whisper on CPU:** `small` with `int8` takes a few seconds for a short question and needs no GPU. Set `WHISPER_DEVICE=cuda` only if it is too slow (that needs the CUDA libraries, e.g. from the PyTorch install).
 - **Translation for CLIP search:** Whisper can translate Arabic speech straight to English (`task="translate"`), which may remove the need for a separate translation model.
 - **WHIP:** `flutter_webrtc` has no built-in publisher for MediaMTX; Nour sends the SDP offer to MediaMTX's WHIP endpoint (`/<path>/whip`) herself. Prove this in week 1.
 - **Ports:** Malak's FastAPI and Rana's FastAPI are separate services; agree on ports in `.env.example`.

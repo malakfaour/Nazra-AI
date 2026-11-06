@@ -1,0 +1,9 @@
+# OPTIONAL: run the vision model locally on the GPU instead of Gemini (VLM_PROVIDER=local).
+# Costs ~4.4 GB for PyTorch + ~4.3 GB for Qwen/Qwen3-VL-2B-Instruct (downloaded on first use).
+#   1. PyTorch with CUDA first (from pytorch.org), e.g.:
+#        pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
+#   2. pip install -r requirements-local.txt
+-r requirements.txt
+transformers>=4.57
+accelerate>=1.0
+bitsandbytes>=0.43

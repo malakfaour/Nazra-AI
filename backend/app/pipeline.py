@@ -70,7 +70,7 @@ async def run(audio_path: str, language: str) -> AskResponse:
         )
 
     await hub.publish("status", "answering", frames=[f.id for f in frames], about_now=about_now)
-    from .vlm import ask_vlm
+    from .vlm import VLMUnavailable, ask_vlm
 
     images = [await fetch_image(f) for f in frames]
     prompt = safety.build_user_prompt(text, lang, frames)
@@ -78,7 +78,15 @@ async def run(audio_path: str, language: str) -> AskResponse:
     allowed = " ".join([text, *(f.ocr_text for f in frames)])
     answer, issue = "", "empty"
     for _ in range(2):  # one retry with a stricter prompt if the filter fires
-        raw = await ask_vlm(prompt, images)
+        try:
+            raw = await ask_vlm(prompt, images)
+        except VLMUnavailable as e:
+            # say so honestly instead of failing silently (e.g. no internet during the demo)
+            await hub.publish("status", "error", reason=str(e)[:200])
+            return AskResponse(
+                transcript=text, language=lang, answer=safety.unavailable(lang),
+                frame_ids=[f.id for f in frames], confidence=0.0,
+            )
         issue = safety.problem(raw, lang, allowed)
         if issue is None:
             answer = raw.strip()
