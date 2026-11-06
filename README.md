@@ -1,6 +1,6 @@
 # Nazra — An AI That Describes the World Out Loud
 
-**Nazra** (نظرة, "a look") is the name of the app and the project. The GitHub repo is [malakfaour/Nazra](https://github.com/malakfaour/Nazra) (renamed from `world-describer`; the old URL redirects). The detailed final plan is shared by the team as a document (add it to `docs/` when finalised). Design and colour palette: [docs/DESIGN.md](docs/DESIGN.md).
+**Nazra** (نظرة, "a look") is the name of the app and the project. The GitHub repo is [malakfaour/Nazra-AI](https://github.com/malakfaour/Nazra-AI) (renamed from `world-describer`; the old URL redirects). The detailed final plan is shared by the team as a document (add it to `docs/` when finalised). Design and colour palette: [docs/DESIGN.md](docs/DESIGN.md).
 
 Course project: **Multimedia Database and Image Processing, Fall 2026 / 2027**
 Faculty of Engineering and Technology, Department of Computer and Communication.

@@ -14,7 +14,7 @@ Figma file: https://www.figma.com/design/2K7nX6LLX3h6tGWJUwsyQc  (owner: Malak; 
 
 ## App name
 **Nazra** (Arabic: نظرة, "a look / a glance"). Tagline idea: "Your eyes, out loud." Easy to say in English, Arabic and French.
-Nazra is also the project name. The GitHub repo is [malakfaour/Nazra](https://github.com/malakfaour/Nazra) (renamed from `world-describer`; the old URL redirects).
+Nazra is also the project name. The GitHub repo is [malakfaour/Nazra-AI](https://github.com/malakfaour/Nazra-AI) (renamed from `world-describer`; the old URL redirects).
 
 ## Colour palette v2 (indigo + warm orange) - replaces the navy + yellow palette
 Figma variables, collection "Colors". Same names, new values:
