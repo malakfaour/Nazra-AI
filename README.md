@@ -116,7 +116,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 | PyTorch (CUDA) | Runs models on GPU | Yes (GPU) | CPU build only |
 | transformers | Loads and runs the VLM (Hugging Face) | Yes | N/A |
 | bitsandbytes + accelerate | 4-bit quantization so the VLM fits in VRAM | Yes (GPU) | No |
-| VLM from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct` (primary), `Qwen/Qwen3-VL-4B-Instruct` (stretch), 4-bit | Answers from retrieved frames only | Yes, must share the 5.5 GB budget with Whisper (measure it) | No, use mock answers |
+| VLM from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct`, 4-bit | Answers from retrieved frames only | Yes, must share the 5.5 GB budget with Whisper (measure it) | No, use mock answers |
 | Safety layer (code) | System prompt, banned-word filter, "I'm not sure" fallback | Yes | N/A |
 | pytest, python-dotenv | Tests, 30-question accuracy test, `.env` | Yes | Yes |
 
@@ -224,9 +224,9 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 6. Record time taken and VRAM used (`nvidia-smi`) for each.
 
 **Day 3 — test VLMs**
-7. `pip install -r requirements.txt` (adds transformers, accelerate, bitsandbytes, pillow). Then `pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124` (Qwen3-VL needs torchvision, matching torch 2.6.0+cu124). Candidate VLMs from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct` and `Qwen/Qwen3-VL-4B-Instruct` (no login needed). They download automatically when `test_vlm.py` first runs.
+7. `pip install -r requirements.txt` (adds transformers, accelerate, bitsandbytes, pillow). Then `pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124` (Qwen3-VL needs torchvision, matching torch 2.6.0+cu124). The VLM is `Qwen/Qwen3-VL-2B-Instruct` from Hugging Face (no login needed, ~4.3 GB download). It downloads automatically when `test_vlm.py` first runs.
 8. Prepare ~10 test images: a sign, a door, a product label, a street scene, some with Arabic text.
-9. Ask each model the same questions in English and Arabic. Note quality, speed, VRAM; pick one.
+9. Ask the model the same questions in English and Arabic. Note quality, speed and VRAM; rate each answer.
 10. Run Whisper and the VLM together; confirm total stays under ~5.5 GB.
 
 **Days 4–5 — contract and skeleton**
@@ -293,7 +293,7 @@ Test the real pipeline without Rana's service: put images in `backend/test_image
 Benchmarks (Day 2/3), from `/backend`:
 ```
 python test_whisper.py clips/en.m4a clips/ar.m4a --models small medium
-python test_vlm.py --models Qwen/Qwen3-VL-2B-Instruct Qwen/Qwen3-VL-4B-Instruct
+python test_vlm.py
 ```
 
 **Proposed contract for Rana's `POST /search` (to agree and freeze):**
@@ -312,10 +312,10 @@ Figma mockups for the Flutter app and the dashboard, plus accessibility rules an
 
 - **Simplified (not needed):** WhisperFlow, Ollama, Tailscale (unless different networks), Tesseract, PaddleOCR (use EasyOCR), SQLAlchemy/Alembic and APScheduler (optional), using both hls.js and a WebRTC player (pick one), Docker for Rana (native Postgres is fine).
 
-- **Final stack decision (Nov 5):** speech to text = **faster-whisper** (Whisper models from Hugging Face; start with `small`, also try `medium` and `large-v3-turbo` for Arabic). Vision-language model = **Hugging Face `transformers`**, 4-bit, `Qwen/Qwen3-VL-2B-Instruct` first, `Qwen/Qwen3-VL-4B-Instruct` as a stretch. **No Ollama.** WhisperFlow was rejected: it is a streaming speech-to-text library (cannot describe images), defaults to an English-only model, and we do not need streaming because the app sends a short recording.
+- **Final stack decision (Nov 5):** speech to text = **faster-whisper** (Whisper models from Hugging Face; start with `small`, also try `medium` and `large-v3-turbo` for Arabic). Vision-language model = **Hugging Face `transformers`**, 4-bit, `Qwen/Qwen3-VL-2B-Instruct`. The 4B model was dropped (8.9 GB download, too much disk for the gain). **No Ollama.** WhisperFlow was rejected: it is a streaming speech-to-text library (cannot describe images), defaults to an English-only model, and we do not need streaming because the app sends a short recording.
 - **Model choice is settled by measurement, not opinion:** run `test_whisper.py` and `test_vlm.py`, compare Arabic and English quality, speed and VRAM, then keep the best that fits under 5.5 GB total. Gemma 3 4B is only a backup (needs a Hugging Face login and license acceptance).
 - **Why the VLM can be small:** Rana's OCR and object labels already read text and name objects; both are passed to the VLM together with the frames.
-- **VRAM:** Qwen3-VL-4B in 4-bit may be too big next to Whisper (one article estimates 4-5 GB, not yet measured). Start with the 2B model. Fallback if bitsandbytes will not install on Windows: `VLM_QUANT=none` with the 2B model in fp16 and Whisper on CPU (`WHISPER_DEVICE=cpu`).
+- **VRAM:** the 2B model in 4-bit plus Whisper must stay under ~5.5 GB (measure with `test_vlm.py`, which reports peak VRAM). Fallback if bitsandbytes will not install on Windows: `VLM_QUANT=none` with the 2B model in fp16 and Whisper on CPU (`WHISPER_DEVICE=cpu`).
 
 - **Whisper size vs VRAM:** start with `small`; `medium` plus a 3–4 GB VLM may exceed the 5.5 GB budget. Decide after measuring (step 10).
 - **Translation for CLIP search:** Whisper can translate Arabic speech straight to English (`task="translate"`), which may remove the need for a separate translation model.
