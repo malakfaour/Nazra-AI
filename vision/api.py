@@ -1,0 +1,151 @@
+"""Vision / ingestion API (Rana), port 8001.
+
+Run from /vision with the venv active and Postgres up:
+    uvicorn api:create_app --factory --host 0.0.0.0 --port 8001
+
+POST /ingest/frame          image + timestamp + device id -> filter, OCR, labels, CLIP, store
+POST /search                text + optional time range + k -> frames with a 0-1 hybrid score
+GET  /frames/{id}/image     the stored JPEG (?thumb=1 for the thumbnail)
+GET  /frames                recent frames for the dashboard timeline
+GET  /health
+"""
+import io
+import os
+import threading
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from pydantic import BaseModel, Field
+from typing import Literal
+
+from frame_filter import FrameFilter
+from search import rank
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class SearchRequest(BaseModel):
+    text: str = ""
+    start: str | None = None
+    end: str | None = None
+    k: int = Field(3, ge=1, le=20)
+    # Optional extra (Malak's "now" questions): "recent" returns the newest frames instead of ranking.
+    order: Literal["score", "recent"] = "score"
+
+
+def _parse_time(value: str | None) -> datetime:
+    if not value:
+        return datetime.now(timezone.utc)
+    try:
+        t = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(422, f"timestamp is not ISO 8601: {value!r}")
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _frame_json(f: dict) -> dict:
+    return {"id": f["id"], "timestamp": f["captured_at"].isoformat(), "ocr_text": f["ocr_text"],
+            "objects": f["objects"], "image_url": f"/frames/{f['id']}/image",
+            "thumb_url": f"/frames/{f['id']}/image?thumb=1"}
+
+
+def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> FastAPI:
+    load_dotenv(ROOT / ".env")
+    max_side = int(os.getenv("FRAME_JPEG_MAX_SIDE", "960"))
+    storage = Path(storage_dir) if storage_dir else (ROOT / os.getenv("FRAME_STORAGE_DIR", "./data/frames")).resolve()
+    storage.mkdir(parents=True, exist_ok=True)
+    n_candidates = int(os.getenv("SEARCH_CANDIDATES", "300"))
+
+    if analyzer is None:
+        from analyzer import Analyzer
+        analyzer = Analyzer()
+    if store is None:
+        from store import PgStore
+        store = PgStore()
+
+    filters: dict[str, FrameFilter] = {}
+    busy = threading.Lock()  # one frame at a time; skip instead of queueing if the CPU is behind
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if hasattr(analyzer, "warmup"):
+            analyzer.warmup()  # load models at start so the first frame is not slow
+        yield
+
+    app = FastAPI(title="Nazra vision", lifespan=lifespan)
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.post("/ingest/frame")
+    def ingest_frame(image: UploadFile = File(...), timestamp: str | None = Form(None),
+                     device_id: str = Form("phone")):
+        captured_at = _parse_time(timestamp)
+        try:
+            img = ImageOps.exif_transpose(Image.open(io.BytesIO(image.file.read()))).convert("RGB")
+        except (UnidentifiedImageError, OSError):
+            raise HTTPException(400, "image is not a readable picture")
+        img.thumbnail((max_side, max_side))
+
+        if not busy.acquire(blocking=False):
+            return {"stored": False, "reason": "busy", "frame_id": None, "ocr_text": "", "objects": []}
+        try:
+            decision = filters.setdefault(device_id, FrameFilter()).check(img)
+            if not decision.keep:
+                return {"stored": False, "reason": decision.reason, "frame_id": None,
+                        "ocr_text": "", "objects": []}
+
+            name = f"{captured_at.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
+            path, thumb_path = storage / f"{name}.jpg", storage / f"{name}_thumb.jpg"
+            img.save(path, "JPEG", quality=85)
+            thumb = img.copy()
+            thumb.thumbnail((240, 240))
+            thumb.save(thumb_path, "JPEG", quality=80)
+
+            ocr_text = analyzer.ocr(img)
+            embedding, objects = analyzer.embed_and_label(img)
+            frame_id = store.insert(device_id, captured_at, str(path), str(thumb_path),
+                                    decision.sharpness, ocr_text, objects, embedding)
+            return {"stored": True, "reason": "ok", "frame_id": frame_id,
+                    "ocr_text": ocr_text, "objects": objects}
+        finally:
+            busy.release()
+
+    @app.get("/frames/{frame_id}/image")
+    def frame_image(frame_id: int, thumb: bool = False):
+        f = store.get(frame_id)
+        path = f and (f["thumb_path"] if thumb and f["thumb_path"] else f["image_path"])
+        if not path or not Path(path).is_file():
+            raise HTTPException(404, "frame not found (it may have been deleted by the retention job)")
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/search")
+    def search(req: SearchRequest):
+        start = _parse_time(req.start) if req.start else None
+        end = _parse_time(req.end) if req.end else None
+        if req.order == "recent" or not req.text.strip():
+            # "what is in front of me now": newest frames, no meaningful score
+            rows = [{**f, "score": 1.0} for f in store.list(start, end, req.k)]
+        else:
+            cands = store.candidates(analyzer.embed_text(req.text), start, end, n_candidates)
+            rows = rank(cands, req.text)[:req.k]
+        return {"frames": [{"id": f["id"], "timestamp": f["captured_at"].isoformat(), "score": f["score"],
+                            "ocr_text": f["ocr_text"], "objects": f["objects"],
+                            "image_url": f"/frames/{f['id']}/image"} for f in rows]}
+
+    @app.get("/frames")
+    def list_frames(start: str | None = None, end: str | None = None,
+                    limit: int = Query(50, ge=1, le=500)):
+        s = _parse_time(start) if start else None
+        e = _parse_time(end) if end else None
+        return {"frames": [_frame_json(f) for f in store.list(s, e, limit)]}
+
+    return app

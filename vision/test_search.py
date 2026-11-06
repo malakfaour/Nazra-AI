@@ -1,0 +1,99 @@
+from datetime import datetime, timezone
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+import api
+from search import clip_score, rank, text_score
+
+
+def _t(h):
+    return datetime(2026, 11, 6, h, 0, tzinfo=timezone.utc)
+
+
+def test_text_score_tolerates_ocr_slips_and_uses_object_labels():
+    assert text_score("do not enter", "D0 NOT ٤NTER", []) == 1.0
+    assert text_score("what is written on the door", "", ["door"]) == 1.0
+    assert text_score("exit sign", "DO NOT ENTER", ["door"]) == 0.0
+    assert text_score("what is in front of me", "EXIT", []) == 0.0  # only stop words
+
+
+def test_clip_score_is_rescaled_and_clamped():
+    assert clip_score(0.10) == 0.0
+    assert clip_score(0.24) == pytest.approx(0.5, abs=0.01)
+    assert clip_score(0.40) == 1.0
+
+
+def test_rank_orders_by_score_then_recency():
+    cands = [
+        {"id": 1, "captured_at": _t(9), "sim": 0.20, "ocr_text": "", "objects": []},
+        {"id": 2, "captured_at": _t(10), "sim": 0.20, "ocr_text": "PHARMACY", "objects": []},
+        {"id": 3, "captured_at": _t(11), "sim": 0.20, "ocr_text": "", "objects": []},
+    ]
+    ranked = rank(cands, "pharmacy")
+    assert [c["id"] for c in ranked] == [2, 3, 1]
+    assert all(0 <= c["score"] <= 1 for c in ranked)
+    assert ranked[0]["score"] > ranked[1]["score"]
+    assert ranked[1]["score"] == ranked[2]["score"]
+
+
+def test_exact_text_match_beats_a_strong_visual_only_match():
+    cands = [
+        {"id": 1, "captured_at": _t(9), "sim": 0.20, "ocr_text": "PHARMACY", "objects": []},
+        {"id": 2, "captured_at": _t(10), "sim": 0.40, "ocr_text": "", "objects": []},
+    ]
+    ranked = rank(cands, "pharmacy")
+    assert ranked[0]["id"] == 1 and ranked[0]["score"] > 0.85 and ranked[1]["score"] == 0.7
+
+
+class _Analyzer:
+    def embed_text(self, text):
+        return np.zeros(512, np.float32)
+
+
+class _Store:
+    def __init__(self):
+        self.rows = [
+            {"id": 1, "captured_at": _t(9), "image_path": "", "thumb_path": "", "ocr_text": "EXIT", "objects": ["sign"], "sim": 0.20},
+            {"id": 2, "captured_at": _t(10), "image_path": "", "thumb_path": "", "ocr_text": "PHARMACY", "objects": ["sign"], "sim": 0.20},
+            {"id": 3, "captured_at": _t(11), "image_path": "", "thumb_path": "", "ocr_text": "", "objects": ["door"], "sim": 0.35},
+        ]
+
+    def candidates(self, emb, start, end, limit):
+        return [r for r in self.rows if (not start or r["captured_at"] >= start) and (not end or r["captured_at"] <= end)]
+
+    def list(self, start, end, limit):
+        rows = sorted(self.candidates(None, start, end, limit), key=lambda r: r["captured_at"], reverse=True)
+        return rows[:limit]
+
+
+def _client(tmp_path):
+    return TestClient(api.create_app(_Analyzer(), _Store(), tmp_path))
+
+
+def test_search_returns_contract_shape_best_first(tmp_path):
+    r = _client(tmp_path).post("/search", json={"text": "pharmacy sign", "k": 2})
+    assert r.status_code == 200
+    frames = r.json()["frames"]
+    assert [f["id"] for f in frames] == [2, 3]
+    assert set(frames[0]) == {"id", "timestamp", "score", "ocr_text", "objects", "image_url"}
+    assert frames[0]["image_url"] == "/frames/2/image"
+    assert frames[0]["score"] > frames[1]["score"]
+
+
+def test_search_respects_time_range(tmp_path):
+    r = _client(tmp_path).post("/search", json={"text": "pharmacy", "start": "2026-11-06T10:30:00Z", "k": 5})
+    assert [f["id"] for f in r.json()["frames"]] == [3]
+
+
+def test_blank_text_or_recent_order_returns_newest_frames(tmp_path):
+    c = _client(tmp_path)
+    for body in ({"text": "", "k": 2}, {"text": "what is in front of me", "order": "recent", "k": 2}):
+        frames = c.post("/search", json=body).json()["frames"]
+        assert [f["id"] for f in frames] == [3, 2]
+        assert all(f["score"] == 1.0 for f in frames)
+
+
+def test_search_validates_k(tmp_path):
+    assert _client(tmp_path).post("/search", json={"text": "x", "k": 0}).status_code == 422
