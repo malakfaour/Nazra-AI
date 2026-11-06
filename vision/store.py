@@ -60,6 +60,14 @@ class PgStore:
             ).fetchall()
         return [{**_row(r), "sim": float(r[6])} for r in rows]
 
+    def delete_older_than(self, cutoff: datetime) -> list[tuple[str, str | None]]:
+        """Delete frames stored before `cutoff`; return their (image_path, thumb_path) so files can go too."""
+        with self._connect(vector=False) as conn:
+            rows = conn.execute(
+                "DELETE FROM frames WHERE ingested_at < %s RETURNING image_path, thumb_path", (cutoff,)
+            ).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
     def list(self, start: datetime | None, end: datetime | None, limit: int) -> list[dict]:
         with self._connect(vector=False) as conn:
             rows = conn.execute(

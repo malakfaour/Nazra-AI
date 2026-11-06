@@ -16,3 +16,7 @@ CREATE TABLE IF NOT EXISTS frames (
 CREATE INDEX IF NOT EXISTS frames_time_idx ON frames (captured_at DESC);
 CREATE INDEX IF NOT EXISTS frames_ocr_idx  ON frames USING gin (to_tsvector('simple', ocr_text));
 CREATE INDEX IF NOT EXISTS frames_emb_idx  ON frames USING hnsw (embedding vector_cosine_ops);
+
+-- When the server stored the frame (the retention job uses this, not the phone's clock).
+ALTER TABLE frames ADD COLUMN IF NOT EXISTS ingested_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS frames_ingested_idx ON frames (ingested_at);

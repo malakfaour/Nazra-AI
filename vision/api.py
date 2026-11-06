@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 
 from frame_filter import FrameFilter
+from retention import start_background
 from search import rank
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,7 +78,12 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
     async def lifespan(_app):
         if hasattr(analyzer, "warmup"):
             analyzer.warmup()  # load models at start so the first frame is not slow
-        yield
+        stop = start_background(store, float(os.getenv("FRAME_RETENTION_HOURS", "4")), storage,
+                                float(os.getenv("RETENTION_INTERVAL_S", "300")))
+        try:
+            yield
+        finally:
+            stop.set()
 
     app = FastAPI(title="Nazra vision", lifespan=lifespan)
 
