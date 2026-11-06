@@ -1,84 +1,61 @@
-"""Day 2: benchmark faster-whisper on an English and an Arabic clip.
+"""Benchmark faster-whisper on an English and an Arabic clip (CPU by default, no PyTorch needed).
 
 Usage (from /backend, venv active):
-    python test_whisper.py clips/en.wav clips/ar.wav
-    python test_whisper.py clips/en.wav clips/ar.wav --models small medium
+    python test_whisper.py clips/en.m4a clips/ar.m4a
+    python test_whisper.py clips/en.m4a clips/ar.m4a --models small large-v3-turbo
+    python test_whisper.py clips/en.m4a clips/ar.m4a --device cuda      (GPU, needs PyTorch/CUDA libs)
+Prints the transcript, the English translation (used for the image search) and timings.
 """
 import argparse
-import subprocess
-import threading
 import time
 
-import torch  # imported first: it loads the CUDA libraries faster-whisper needs on Windows
-from faster_whisper import WhisperModel
-
-
-def vram_used_mb() -> int:
-    out = subprocess.check_output(
-        ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True
-    )
-    return int(out.strip().splitlines()[0])
-
-
-class VramPeak:
-    """Samples nvidia-smi in the background and keeps the highest value."""
-
-    def __init__(self):
-        self.peak = vram_used_mb()
-        self._stop = False
-        self._t = threading.Thread(target=self._run, daemon=True)
-
-    def _run(self):
-        while not self._stop:
-            self.peak = max(self.peak, vram_used_mb())
-            time.sleep(0.2)
-
-    def __enter__(self):
-        self._t.start()
-        return self
-
-    def __exit__(self, *a):
-        self._stop = True
-        self._t.join()
+from app.config import settings
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("clips", nargs="+")
-    ap.add_argument("--models", nargs="+", default=["small", "medium"])
-    ap.add_argument("--compute", default="int8_float16")
+    ap.add_argument("--models", nargs="+", default=[settings.whisper_model])
+    ap.add_argument("--device", default=settings.whisper_device, choices=["cpu", "cuda"])
+    ap.add_argument("--compute", default=None, help="default: int8 on cpu, int8_float16 on cuda")
     args = ap.parse_args()
+    compute = args.compute or ("int8" if args.device == "cpu" else "int8_float16")
 
-    print(f"torch {torch.__version__} | CUDA available: {torch.cuda.is_available()}")
-    baseline = vram_used_mb()
-    print(f"VRAM baseline: {baseline} MiB\n")
+    if args.device == "cuda":
+        try:
+            import torch  # noqa: F401  (loads the CUDA libraries faster-whisper needs on Windows)
+        except ImportError:
+            pass
+    from faster_whisper import WhisperModel
 
+    print(f"device={args.device} compute={compute}\n")
     rows = []
     for name in args.models:
-        with VramPeak() as vp:
+        t0 = time.time()
+        model = WhisperModel(name, device=args.device, compute_type=compute)
+        load_s = time.time() - t0
+        for clip in args.clips:
             t0 = time.time()
-            model = WhisperModel(name, device="cuda", compute_type=args.compute)
-            load_s = time.time() - t0
-            for clip in args.clips:
-                t0 = time.time()
-                segments, info = model.transcribe(clip, beam_size=5)
-                text = " ".join(s.text.strip() for s in segments)
-                took = time.time() - t0
-                print(f"[{name}] {clip}")
-                print(f"  language: {info.language} (p={info.language_probability:.2f})  "
-                      f"audio: {info.duration:.1f}s  time: {took:.2f}s")
-                print(f"  text: {text}\n")
-                rows.append((name, clip, info.language, info.duration, took))
-        print(f"[{name}] load {load_s:.1f}s | peak VRAM {vp.peak} MiB "
-              f"(+{vp.peak - baseline} MiB over baseline)\n")
+            segments, info = model.transcribe(clip, beam_size=5, vad_filter=True)
+            text = " ".join(s.text.strip() for s in segments)
+            took = time.time() - t0
+            t0 = time.time()
+            segments, _ = model.transcribe(clip, task="translate", beam_size=5, vad_filter=True)
+            english = " ".join(s.text.strip() for s in segments)
+            took_tr = time.time() - t0
+            print(f"[{name}] {clip}")
+            print(f"  language: {info.language} (p={info.language_probability:.2f})  "
+                  f"audio: {info.duration:.1f}s  transcribe: {took:.2f}s  translate: {took_tr:.2f}s")
+            print(f"  text:    {text}")
+            print(f"  english: {english}\n")
+            rows.append((name, clip, info.language, info.duration, took, took_tr))
+        print(f"[{name}] load {load_s:.1f}s\n")
         del model
-        torch.cuda.empty_cache()
-        time.sleep(2)
 
     print("SUMMARY (copy into your results table)")
-    print("model | clip | lang | audio s | transcribe s")
+    print("model | clip | lang | audio s | transcribe s | translate s")
     for r in rows:
-        print(f"{r[0]} | {r[1]} | {r[2]} | {r[3]:.1f} | {r[4]:.2f}")
+        print(f"{r[0]} | {r[1]} | {r[2]} | {r[3]:.1f} | {r[4]:.2f} | {r[5]:.2f}")
 
 
 if __name__ == "__main__":

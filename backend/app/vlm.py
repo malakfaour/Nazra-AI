@@ -1,16 +1,26 @@
-"""Vision-language model through Hugging Face transformers (no Ollama).
+"""Vision-language model: Gemini (cloud API, default) or a local Hugging Face model.
 
-The model loads lazily on first use and stays on the GPU. Only one VLM is kept loaded at a time.
+VLM_PROVIDER=gemini  -> Gemini Interactions API over HTTPS (httpx). No model download, no GPU.
+VLM_PROVIDER=local   -> Hugging Face transformers on the GPU (offline fallback). Needs
+                        requirements-local.txt and PyTorch with CUDA. Loads lazily, stays loaded.
 Heavy imports (torch, transformers) happen inside functions so tests and mock mode need no GPU.
 """
 import asyncio
+import base64
 import gc
 import io
 import re
 import threading
 
+import httpx
+
 from .config import settings
 from .safety import SYSTEM_PROMPT
+
+
+class VLMUnavailable(RuntimeError):
+    """The model could not answer (no API key, network down, rate limit, ...)."""
+
 
 _state: dict = {}
 _lock = threading.Lock()
@@ -88,12 +98,78 @@ def _generate(prompt: str, images: list[bytes], model_id: str | None, system: st
     return processor.decode(new_tokens, skip_special_tokens=True).strip()
 
 
+def _jpeg_b64(data: bytes) -> str:
+    """Downscale + re-encode as JPEG before upload (smaller request, faster answer)."""
+    buf = io.BytesIO()
+    _prep(data).save(buf, format="JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _interaction_text(body: dict) -> str:
+    """Pull the answer text out of an Interactions API response (skips thoughts)."""
+    if isinstance(body.get("output_text"), str):
+        return body["output_text"]
+    for step in reversed(body.get("steps") or []):
+        texts = [
+            b.get("text", "")
+            for b in step.get("content") or []
+            if isinstance(b, dict) and b.get("type", "text") == "text" and b.get("text")
+        ]
+        if texts:
+            return "".join(texts)
+    return ""
+
+
+# tests swap this for httpx.MockTransport
+_transport: httpx.AsyncBaseTransport | None = None
+
+
+async def _gemini(prompt: str, images: list[bytes], model_id: str | None, system: str) -> str:
+    if not settings.gemini_api_key:
+        raise VLMUnavailable("GEMINI_API_KEY is not set in .env")
+    body = {
+        "model": model_id or settings.gemini_model,
+        "system_instruction": system,
+        # Google recommends the text before the images
+        "input": [{"type": "text", "text": prompt}]
+        + [{"type": "image", "mime_type": "image/jpeg", "data": _jpeg_b64(b)} for b in images],
+        "generation_config": {
+            "max_output_tokens": settings.gemini_max_output_tokens,
+            "thinking_level": "minimal",  # short spoken answers; thinking only adds latency
+        },
+    }
+    headers = {"x-goog-api-key": settings.gemini_api_key, "Api-Revision": settings.gemini_api_revision}
+    async with httpx.AsyncClient(timeout=settings.gemini_timeout_s, transport=_transport) as c:
+        for attempt in range(2):  # one retry on rate limit / overload
+            try:
+                r = await c.post(settings.gemini_url, json=body, headers=headers)
+            except httpx.HTTPError as e:
+                raise VLMUnavailable(f"Gemini request failed: {e}") from e
+            if r.status_code in (429, 500, 503) and attempt == 0:
+                await asyncio.sleep(1.5)
+                continue
+            if r.status_code != 200:
+                raise VLMUnavailable(f"Gemini HTTP {r.status_code}: {r.text[:300]}")
+            return _interaction_text(r.json())
+    raise VLMUnavailable("Gemini did not answer")
+
+
 async def ask_vlm(
     prompt: str,
     images: list[bytes],
     model: str | None = None,
     system: str = SYSTEM_PROMPT,
 ) -> str:
-    raw = await asyncio.to_thread(_generate, prompt, images, model, system)
+    if settings.vlm_provider == "gemini":
+        raw = await _gemini(prompt, images, model, system)
+    elif settings.vlm_provider == "local":
+        try:
+            raw = await asyncio.to_thread(_generate, prompt, images, model, system)
+        except ImportError as e:
+            raise VLMUnavailable(
+                "VLM_PROVIDER=local needs PyTorch + requirements-local.txt (see README)"
+            ) from e
+    else:
+        raise VLMUnavailable(f"Unknown VLM_PROVIDER {settings.vlm_provider!r} (use gemini or local)")
     # some models emit a reasoning block; never speak it aloud
     return re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()

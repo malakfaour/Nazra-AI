@@ -1,3 +1,5 @@
+# Default setup: Gemini for vision (cloud API) + Whisper small on the CPU.
+# No PyTorch, no GPU, no vision-model download.
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
@@ -7,11 +9,6 @@ python-multipart>=0.0.9
 faster-whisper>=1.0
 python-dotenv>=1.0
 pillow>=10
-transformers>=4.57
-accelerate>=1.0
-bitsandbytes>=0.43
 pytest>=8
 pytest-asyncio>=0.23
-# torchvision (needed by Qwen3-VL) must match torch. With torch 2.6.0+cu124 run:
-#   pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
-# PyTorch with CUDA is installed separately from pytorch.org (see README)
+# Optional offline fallback (VLM_PROVIDER=local, ~9 GB with the model): requirements-local.txt
