@@ -56,6 +56,8 @@ Audio goes to the server as a short recording and Whisper transcribes it there, 
 .env.example  shared settings (copy to .env, never commit .env)
 ```
 
+Per-part docs: [vision/README.md](vision/README.md) (Rana: frames, OCR, search, retention, tests and results).
+
 ---
 
 ## 3. Agreed API (freeze in week 1)
