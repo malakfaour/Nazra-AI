@@ -12,4 +12,6 @@ accelerate>=1.0
 bitsandbytes>=0.43
 pytest>=8
 pytest-asyncio>=0.23
+# torchvision (needed by Qwen3-VL) must match torch. With torch 2.6.0+cu124 run:
+#   pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 # PyTorch with CUDA is installed separately from pytorch.org (see README)

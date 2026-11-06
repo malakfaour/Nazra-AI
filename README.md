@@ -1,6 +1,6 @@
 # Nazra — An AI That Describes the World Out Loud
 
-**Nazra** (نظرة, "a look") is the name of the app and the project. The GitHub repo is still called `world-describer`. Final plan: [docs/Nazra_Final_Plan.pdf](docs/Nazra_Final_Plan.pdf). Design and colour palette: [docs/DESIGN.md](docs/DESIGN.md).
+**Nazra** (نظرة, "a look") is the name of the app and the project. The GitHub repo is still called `world-describer`. The detailed final plan is shared by the team as a document (add it to `docs/` when finalised). Design and colour palette: [docs/DESIGN.md](docs/DESIGN.md).
 
 Course project: **Multimedia Database and Image Processing, Fall 2026 / 2027**
 Faculty of Engineering and Technology, Department of Computer and Communication.
@@ -224,7 +224,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 6. Record time taken and VRAM used (`nvidia-smi`) for each.
 
 **Day 3 — test VLMs**
-7. `pip install -r requirements.txt` (adds transformers, accelerate, bitsandbytes, pillow). Candidate VLMs from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct` and `Qwen/Qwen3-VL-4B-Instruct` (no login needed). They download automatically when `test_vlm.py` first runs.
+7. `pip install -r requirements.txt` (adds transformers, accelerate, bitsandbytes, pillow). Then `pip install torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124` (Qwen3-VL needs torchvision, matching torch 2.6.0+cu124). Candidate VLMs from Hugging Face: `Qwen/Qwen3-VL-2B-Instruct` and `Qwen/Qwen3-VL-4B-Instruct` (no login needed). They download automatically when `test_vlm.py` first runs.
 8. Prepare ~10 test images: a sign, a door, a product label, a street scene, some with Arabic text.
 9. Ask each model the same questions in English and Arabic. Note quality, speed, VRAM; pick one.
 10. Run Whisper and the VLM together; confirm total stays under ~5.5 GB.
@@ -282,7 +282,11 @@ returns `{transcript, language, answer, frame_ids, confidence}`.
 
 ## 10c. Real pipeline (Malak) and proposed `/search` contract
 
-Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client for Rana's `/search`), `vlm.py` (Hugging Face transformers, 4-bit), `safety.py` (system prompt, banned-word filter, "I'm not sure"), `pipeline.py` (ties them together).
+Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client for Rana's `/search`), `vlm.py` (Hugging Face transformers, 4-bit), `safety.py` (system prompt, banned-word filter, mixed-script check, "I'm not sure"), `routing.py` (now vs. memory questions), `pipeline.py` (ties them together).
+
+**Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. If no frame is recent, the answer is "I'm not sure". Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
+
+**Mixed-script check.** The 2B model sometimes leaks Chinese or English words into Arabic answers ("ولا有任何 نص", "مirror"). In the Day 3 benchmark that was 9 of 18 Arabic answers. `safety.problem()` flags any CJK/Cyrillic/Thai/Hangul text, Latin words in Arabic answers, and Arabic words in English/French answers. Words that appear in the frames' OCR text or in the question are allowed, so signs can still be quoted exactly. A flagged answer is retried once with a "write every word in <language>" note, then replaced by "I'm not sure".
 
 Test the real pipeline without Rana's service: put images in `backend/test_images/` (git-ignored, they may contain people), then in `.env` set `MOCK=0` and `MOCK_SEARCH=1`, run uvicorn, and POST a recorded question to `/ask`.
 

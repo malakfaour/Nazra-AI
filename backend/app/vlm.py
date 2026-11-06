@@ -83,7 +83,7 @@ def _generate(prompt: str, images: list[bytes], model_id: str | None, system: st
     text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
     inputs = processor(text=[text], images=pil, return_tensors="pt").to(model.device)
     with _lock, torch.inference_mode():  # one generation at a time on the GPU
-        out = model.generate(**inputs, max_new_tokens=settings.vlm_max_new_tokens, do_sample=False)
+        out = model.generate(**inputs, max_new_tokens=settings.vlm_max_new_tokens, do_sample=False, repetition_penalty=1.15, no_repeat_ngram_size=4)
     new_tokens = out[0][inputs["input_ids"].shape[1]:]
     return processor.decode(new_tokens, skip_special_tokens=True).strip()
 
