@@ -2,14 +2,16 @@
 
 1. Put ~10 images in backend/test_images/ (sign, door, product label, street scene, some Arabic text).
 2. From /backend with the venv active (models download from Hugging Face on first use, no login needed):
-       python test_vlm.py --models Qwen/Qwen3-VL-2B-Instruct Qwen/Qwen3-VL-4B-Instruct
+       python test_vlm.py            (uses VLM_MODEL, default Qwen/Qwen3-VL-2B-Instruct)
    Add --quant none to test fp16 instead of 4-bit.
-Output: a table in the terminal + results/vlm_results.csv (open it and rate each answer 0/1/2 by hand).
+Output: a table in the terminal + results/vlm_results_<date>-<time>.csv (a new file per run, so earlier
+runs and your ratings are never overwritten). Open it and rate each answer 0/1/2 by hand.
 """
 import argparse
 import asyncio
 import csv
 import time
+from datetime import datetime
 from pathlib import Path
 
 from app import safety
@@ -40,10 +42,14 @@ async def bench(model: str, images: list[Path], rows: list[dict]):
                 t0 = time.time()
                 raw = await ask_vlm(prompt, [data], model=model)
                 took = time.time() - t0
-                text, blocked = safety.review(raw, lang)
-                print(f"[{model}] {img.name} | {lang} | {took:.1f}s | blocked={blocked}\n    Q: {q}\n    A: {raw}\n")
-                rows.append(dict(model=model, image=img.name, lang=lang, question=q,
-                                 seconds=round(took, 2), blocked=blocked, answer=raw, rating=""))
+                problem = safety.problem(raw, lang) or ""  # "banned", "script", "empty" or ""
+                print(f"[{model}] {img.name} | {lang} | {took:.1f}s | problem={problem or '-'}\n    Q: {q}\n    A: {raw}\n")
+                rows.append(dict(model=model, quant=settings.vlm_quant, image=img.name, lang=lang,
+                                 question=q, seconds=round(took, 2), problem=problem,
+                                 blocked=bool(problem), answer=raw, rating=""))
+    for r in rows:
+        if r["model"] == model:
+            r["peak_vram_mb"] = vp.peak
     print(f"== {model}: load {load_s:.1f}s | peak VRAM {vp.peak} MiB (+{vp.peak - baseline} over baseline)\n")
     unload()
     await asyncio.sleep(3)
@@ -69,16 +75,19 @@ async def main():
         await bench(m, images, rows)
 
     Path("results").mkdir(exist_ok=True)
-    with open("results/vlm_results.csv", "w", newline="", encoding="utf-8-sig") as f:
+    out = Path("results") / f"vlm_results_{datetime.now():%Y%m%d-%H%M%S}.csv"
+    with open(out, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
 
-    print("SUMMARY: model | avg seconds per answer")
+    print("SUMMARY: model | avg seconds per answer | answers blocked (of total) | peak VRAM")
     for m in args.models:
-        s = [r["seconds"] for r in rows if r["model"] == m]
-        print(f"{m} | {sum(s) / len(s):.1f}s")
-    print("\nSaved results/vlm_results.csv - rate answers in the 'rating' column (0 wrong, 1 partly, 2 good).")
+        mine = [r for r in rows if r["model"] == m]
+        avg = sum(r["seconds"] for r in mine) / len(mine)
+        blocked = sum(r["blocked"] for r in mine)
+        print(f"{m} | {avg:.1f}s | {blocked}/{len(mine)} | {mine[0]['peak_vram_mb']} MiB")
+    print(f"\nSaved {out} - rate answers in the 'rating' column (0 wrong, 1 partly, 2 good).")
 
 
 if __name__ == "__main__":
