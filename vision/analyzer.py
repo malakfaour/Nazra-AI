@@ -2,6 +2,7 @@
 
 Models load once and are reused. Imports are inside the loaders so importing this file is cheap.
 """
+import os
 import re
 
 import numpy as np
@@ -9,7 +10,11 @@ from PIL import Image
 
 LABELS = ["door", "stairs", "sign", "person", "car", "table", "chair", "window",
           "elevator", "bottle", "product label", "street"]
-LABEL_MIN_PROB = 0.15
+# Never reported, but they give CLIP somewhere to put a picture that fits none of LABELS. Without them every
+# image is forced onto one of the 12 labels (a dark door plaque was labelled "elevator" at 0.88).
+DISTRACTORS = ["name plate", "wall", "dark room", "room interior", "building", "poster", "text document", "package"]
+ALL_LABELS = LABELS + DISTRACTORS
+LABEL_MIN_PROB = float(os.getenv("LABEL_MIN_PROB", "0.6"))  # only report labels CLIP is this sure about (tuned on label_probs.py output)
 LABEL_TOP_N = 3
 MIN_OCR_SIDE = 640   # enlarge images smaller than this before OCR
 EN_MIN_CONF = 0.3    # ignore English-reader results less sure than this
@@ -61,7 +66,7 @@ class Analyzer:
         self._model.eval()
         self._tok = open_clip.get_tokenizer("ViT-B-32")
         with torch.no_grad():
-            t = self._model.encode_text(self._tok([f"a photo of a {l}" for l in LABELS]))
+            t = self._model.encode_text(self._tok([f"a photo of a {l}" for l in ALL_LABELS]))
             self._label_feats = t / t.norm(dim=-1, keepdim=True)
         self._ready = True
 
@@ -83,8 +88,9 @@ class Analyzer:
             f = self._model.encode_image(self._preprocess(img).unsqueeze(0))
             f = f / f.norm(dim=-1, keepdim=True)
             probs = (100 * f @ self._label_feats.T).softmax(dim=-1)[0]
-        objects = [LABELS[i] for i in probs.argsort(descending=True)[:LABEL_TOP_N].tolist()
-                   if probs[i] > LABEL_MIN_PROB]
+        real = probs[:len(LABELS)]  # distractor labels are never reported
+        objects = [LABELS[i] for i in real.argsort(descending=True)[:LABEL_TOP_N].tolist()
+                   if real[i] > LABEL_MIN_PROB]
         return f[0].numpy().astype(np.float32), objects
 
     def embed_text(self, text: str) -> np.ndarray:
@@ -93,3 +99,12 @@ class Analyzer:
             q = self._model.encode_text(self._tok([text]))
             q = q / q.norm(dim=-1, keepdim=True)
         return q[0].numpy().astype(np.float32)
+
+    def label_probs(self, img: Image.Image) -> dict[str, float]:
+        """Zero-shot label probabilities for one image (used by label_probs.py to tune LABEL_MIN_PROB)."""
+        self.warmup()
+        with self._torch.no_grad():
+            f = self._model.encode_image(self._preprocess(img).unsqueeze(0))
+            f = f / f.norm(dim=-1, keepdim=True)
+            probs = (100 * f @ self._label_feats.T).softmax(dim=-1)[0]
+        return dict(zip(ALL_LABELS, probs.tolist()))
