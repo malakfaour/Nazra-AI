@@ -219,3 +219,52 @@ def test_mixed_script_answer_is_retried_with_language_note(real_mode, monkeypatc
     body = post_ask("ar").json()
     assert len(calls) == 2 and "Write every word in Arabic" in calls[1]
     assert body["answer"] == "تقول اللافتة EXIT."  # EXIT is OCR text, so it may be quoted
+
+
+# --- Rana's real /search contract (vision/README.md) ---
+
+
+@pytest.mark.asyncio
+async def test_search_client_sends_order(monkeypatch):
+    monkeypatch.setattr(settings, "mock_search", False)
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"frames": []})
+
+    t = httpx.MockTransport(handler)
+    await search.search_frames("door", k=3, transport=t)
+    await search.search_frames("", k=2, start="2026-11-07T10:00:00+00:00", order="recent", transport=t)
+    assert seen[0]["order"] == "score" and seen[0]["start"] is None
+    assert seen[1] == {"text": "", "start": "2026-11-07T10:00:00+00:00", "end": None, "k": 2, "order": "recent"}
+
+
+def test_now_question_asks_search_for_recent_frames(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("what is in front of me", "en", 0.99))
+    got = {}
+
+    async def fake_search(text, k=3, start=None, end=None, order="score"):
+        got.update(k=k, start=start, order=order)
+        return [search.Frame(id=9, timestamp="2026-11-07T10:00:05+00:00", score=1.0, image_url="/f/9")]
+
+    async def fake_vlm(prompt, images, **kw):
+        return "A staircase going up."
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    monkeypatch.setattr(vlm, "ask_vlm", fake_vlm)
+    body = post_ask("en").json()
+    assert got["order"] == "recent" and got["k"] == settings.now_frames and got["start"]
+    assert body["frame_ids"] == [9] and body["answer"] == "A staircase going up."
+
+
+def test_memory_question_below_tuned_threshold_is_not_sure(real_mode, monkeypatch):
+    # Rana's tests: highest wrong match scored 0.42, so 0.45 must give "I'm not sure" at the 0.5 default
+    monkeypatch.setattr(settings, "search_min_score", 0.5)
+
+    async def fake_search(text, k=3, **kw):
+        return [frame(score=0.45)]
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    body = post_ask("en").json()
+    assert body["answer"] == safety.not_sure("en") and body["frame_ids"] == []

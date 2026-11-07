@@ -284,11 +284,11 @@ curl -F "audio=@q.wav" -F "language=en" http://<ip>:8000/ask
 ```
 returns `{transcript, language, answer, frame_ids, confidence}`.
 
-## 10c. Real pipeline (Malak) and proposed `/search` contract
+## 10c. Real pipeline (Malak) and the `/search` contract
 
 Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client for Rana's `/search`), `vlm.py` (Gemini API by default, local Hugging Face model as fallback), `safety.py` (system prompt, banned-word filter, mixed-script check, "I'm not sure"), `routing.py` (now vs. memory questions), `pipeline.py` (ties them together).
 
-**Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. If no frame is recent, the answer is "I'm not sure". Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
+**Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `order: "recent"` and `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. If no frame is recent, the answer is "I'm not sure". Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
 
 **Cannot reach the vision model** (no internet, bad key, rate limit): the answer is "Sorry, I can't answer right now. Please try again in a moment." (EN/AR/FR) and `WS /events` sends stage `error`. One automatic retry on HTTP 429/500/503.
 
@@ -303,13 +303,15 @@ python test_vlm.py                      # Gemini (needs GEMINI_API_KEY)
 python test_vlm.py --provider local     # offline fallback, see 10e
 ```
 
-**Proposed contract for Rana's `POST /search` (to agree and freeze):**
+**`/search` contract (Rana's service, implemented, see [vision/README.md](vision/README.md)):**
 ```
-request : {"text": str, "start": iso|null, "end": iso|null, "k": int}
+request : {"text": str (English), "start": iso|null, "end": iso|null, "k": int, "order": "score"|"recent"}
 response: {"frames": [{"id": int, "timestamp": iso, "score": 0..1, "ocr_text": str,
-                        "objects": [str], "image_url": "/frames/42/image"}]}
+                        "objects": [str], "image_url": "/frames/42/image"}]}   best first
 ```
-Plus `GET /frames/{id}/image` returning the JPEG bytes (needed so the VLM can see the frame). `score` must be a 0-1 hybrid score; below `SEARCH_MIN_SCORE` (default 0.25) the assistant answers "I'm not sure".
+`order: "recent"` (or a blank `text`) returns the newest `k` frames in the time window with score 1.0. `/ask` always sends English text: for Arabic and French questions it sends Whisper's English translation, because CLIP and Rana's text match are English. `GET /frames/{id}/image` returns the JPEG the vision model looks at. Below `SEARCH_MIN_SCORE` (default 0.5, tuned by Rana: right answers scored at least 0.555, the highest wrong one 0.42) the assistant answers "I'm not sure" without calling the vision model.
+
+**Run against the real search:** start Rana's service (`uvicorn api:create_app --factory --host 0.0.0.0 --port 8001` in `/vision`), then in `.env` set `MOCK=0`, `MOCK_SEARCH=0` and `SEARCH_URL=http://localhost:8001` (or the address of the PC running it).
 
 ## 10d. UI design
 
