@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nazra: frame timeline</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --muted:#667; --line:#dde1e6; --accent:#5b3fd6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#15171a; --card:#1f2327; --ink:#eceff3; --muted:#9aa3ad; --line:#2e343a; --accent:#9a86ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; padding:14px 16px;
+           background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  h1 { font-size:18px; margin:0 8px 0 0; }
+  label { font-size:13px; color:var(--muted); display:flex; gap:6px; align-items:center; }
+  input, select, button { font:inherit; padding:6px 9px; border:1px solid var(--line); border-radius:8px;
+                          background:var(--bg); color:var(--ink); }
+  input[type=search] { min-width:200px; }
+  button { cursor:pointer; background:var(--accent); color:#fff; border-color:var(--accent); }
+  #status { font-size:13px; color:var(--muted); margin-left:auto; }
+  main { padding:16px; display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden;
+          cursor:pointer; display:flex; flex-direction:column; }
+  .card img { width:100%; aspect-ratio:4/3; object-fit:cover; background:var(--line); display:block; }
+  .card .body { padding:9px 11px 11px; }
+  .time { font-weight:600; font-size:13px; }
+  .ago { color:var(--muted); font-size:12px; }
+  .tags { margin-top:6px; display:flex; flex-wrap:wrap; gap:4px; }
+  .tag { font-size:12px; background:var(--bg); border:1px solid var(--line); border-radius:99px; padding:1px 8px; }
+  .score { font-size:12px; color:var(--accent); font-weight:600; }
+  .text { margin-top:6px; font-size:13px; color:var(--muted); display:-webkit-box; -webkit-line-clamp:3;
+          -webkit-box-orient:vertical; overflow:hidden; }
+  .empty, .error { grid-column:1/-1; text-align:center; padding:40px 10px; color:var(--muted); }
+  .error { color:#c0392b; }
+  dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink);
+           max-width:min(92vw, 900px); padding:14px; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  dialog img { max-width:100%; max-height:70vh; display:block; margin:0 auto 10px; border-radius:8px; }
+  dialog .close { float:right; }
+  dialog pre { white-space:pre-wrap; word-break:break-word; margin:6px 0 0; font:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nazra frame timeline</h1>
+  <label>API <input id="api" size="26" placeholder="http://localhost:8001"></label>
+  <label>Search <input id="q" type="search" placeholder="empty = newest first"></label>
+  <label>Window
+    <select id="win">
+      <option value="0">All stored</option>
+      <option value="15">Last 15 min</option>
+      <option value="60">Last hour</option>
+      <option value="240">Last 4 h</option>
+    </select>
+  </label>
+  <label><input id="auto" type="checkbox" checked> Auto-refresh</label>
+  <button id="go">Refresh</button>
+  <span id="status"></span>
+</header>
+<main id="grid"></main>
+<dialog id="dlg">
+  <button class="close" id="close">Close</button>
+  <img id="big" alt="">
+  <div id="meta"></div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+const urlApi = new URLSearchParams(location.search).get("api");
+$("api").value = urlApi || store.get("nazra_api", location.protocol.startsWith("http") && location.port === "8001"
+  ? location.origin : "http://localhost:8001");
+let timer = null;
+
+const base = () => $("api").value.trim().replace(/\/+$/, "");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function ago(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso)) / 1000);
+  if (s < 60) return Math.round(s) + " s ago";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  return (s / 3600).toFixed(1) + " h ago";
+}
+function card(f) {
+  const t = new Date(f.timestamp);
+  const el = document.createElement("div");
+  el.className = "card";
+  const thumb = base() + (f.thumb_url || f.image_url + "?thumb=1");
+  el.innerHTML = `<img loading="lazy" src="${esc(thumb)}" alt="frame ${f.id}">
+    <div class="body">
+      <div class="time">${t.toLocaleTimeString()} <span class="ago">${ago(f.timestamp)}</span>
+        ${f.score !== undefined && $("q").value.trim() ? `<span class="score"> · ${f.score.toFixed(2)}</span>` : ""}</div>
+      <div class="tags">${(f.objects || []).map(o => `<span class="tag">${esc(o)}</span>`).join("")}</div>
+      <div class="text" dir="auto">${esc(f.ocr_text) || "<i>no text found</i>"}</div>
+    </div>`;
+  el.onclick = () => {
+    $("big").src = base() + f.image_url;
+    $("meta").innerHTML = `<div class="time">Frame ${f.id} · ${t.toLocaleString()}</div>
+      <div class="tags">${(f.objects || []).map(o => `<span class="tag">${esc(o)}</span>`).join("")}</div>
+      <pre dir="auto">${esc(f.ocr_text) || "no text found"}</pre>`;
+    $("dlg").showModal();
+  };
+  return el;
+}
+async function load() {
+  const grid = $("grid"), q = $("q").value.trim(), mins = +$("win").value;
+  store.set("nazra_api", base());
+  const start = mins ? new Date(Date.now() - mins * 60000).toISOString() : null;
+  try {
+    let r;
+    if (q) {
+      r = await fetch(base() + "/search", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: q, start, k: 20 }) });
+    } else {
+      r = await fetch(base() + "/frames?limit=60" + (start ? "&start=" + encodeURIComponent(start) : ""));
+    }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const frames = (await r.json()).frames;
+    grid.replaceChildren(...(frames.length ? frames.map(card)
+      : [Object.assign(document.createElement("div"), { className: "empty", textContent: "No frames yet." })]));
+    $("status").textContent = `${frames.length} frames · updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) {
+    grid.replaceChildren(Object.assign(document.createElement("div"),
+      { className: "error", textContent: `Cannot reach ${base()} (${e.message}). Is the vision API running?` }));
+    $("status").textContent = "";
+  }
+}
+function schedule() {
+  clearInterval(timer);
+  if ($("auto").checked) timer = setInterval(() => { if (!$("dlg").open && !$("q").value.trim()) load(); }, 5000);
+}
+$("go").onclick = load;
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
+$("win").onchange = load;
+$("auto").onchange = schedule;
+$("close").onclick = () => $("dlg").close();
+schedule();
+load();
+</script>
+</body>
+</html>

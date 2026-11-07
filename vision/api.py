@@ -19,6 +19,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -86,6 +87,8 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
             stop.set()
 
     app = FastAPI(title="Nazra vision", lifespan=lifespan)
+    # The dashboard (a different port or a file) reads /frames and the images from the browser.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
 
     @app.get("/health")
     def health():
