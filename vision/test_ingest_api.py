@@ -119,3 +119,16 @@ def test_missing_frame_is_404_and_list_filters_by_time(tmp_path):
     assert [f["id"] for f in later] == [2]
     assert later[0]["image_url"] == "/frames/2/image" and datetime.fromisoformat(later[0]["timestamp"])
     assert c.get("/health").json() == {"status": "ok"}
+
+
+def test_cors_lets_the_dashboard_read_frames():
+    from fastapi.testclient import TestClient
+    import api
+
+    class _S:
+        def list(self, *a):
+            return []
+
+    client = TestClient(api.create_app(object(), _S(), "/tmp/nazra-cors"))
+    r = client.get("/frames", headers={"Origin": "http://localhost:3000"})
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
