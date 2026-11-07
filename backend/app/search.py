@@ -1,8 +1,10 @@
-"""Client for Rana's POST /search (proposed contract below, to be agreed and frozen).
+"""Client for Rana's POST /search (vision/README.md, port 8001).
 
-Request : {"text": str, "start": iso|null, "end": iso|null, "k": int}
+Request : {"text": str (English), "start": iso|null, "end": iso|null, "k": int,
+           "order": "score" | "recent"}
 Response: {"frames": [{"id": int, "timestamp": iso, "score": float 0-1,
-                       "ocr_text": str, "objects": [str], "image_url": str}]}
+                       "ocr_text": str, "objects": [str], "image_url": str}]}, best first.
+          order="recent" returns the newest k frames in [start, end] with score 1.0.
 Image bytes: GET {SEARCH_URL}{image_url}  (e.g. /frames/42/image)
 """
 from datetime import datetime, timezone
@@ -29,12 +31,14 @@ async def search_frames(
     k: int = 3,
     start: str | None = None,
     end: str | None = None,
+    order: str = "score",
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[Frame]:
     if settings.mock_search:
         return _mock_frames(k)
+    body = {"text": text, "start": start, "end": end, "k": k, "order": order}
     async with httpx.AsyncClient(base_url=settings.search_url, timeout=10, transport=transport) as c:
-        r = await c.post("/search", json={"text": text, "start": start, "end": end, "k": k})
+        r = await c.post("/search", json=body)
         r.raise_for_status()
         return [Frame(**f) for f in r.json()["frames"]]
 

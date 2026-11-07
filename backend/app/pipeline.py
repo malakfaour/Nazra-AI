@@ -37,7 +37,9 @@ async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], fl
         start = (datetime.now(timezone.utc) - timedelta(seconds=settings.now_window_s)).isoformat(
             timespec="seconds"
         )
-        found = await search_frames(search_text, k=max(settings.max_frames, settings.now_frames * 2), start=start)
+        # order="recent": Rana's /search returns the newest frames in the window (score 1.0).
+        # No frame in the window means the camera stopped or nothing new was kept -> not sure.
+        found = await search_frames(search_text, k=settings.now_frames, start=start, order="recent")
         frames = _newest_first(found)[: settings.now_frames]
         # The answer comes from what the camera sees now, not from a meaning match, so the
         # score threshold does not apply; report at least the threshold so the app does not
