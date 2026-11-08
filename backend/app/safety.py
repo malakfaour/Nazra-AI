@@ -8,6 +8,7 @@ or a sign reading "Safe exit" is replaced by the fallback. Over-blocking beats a
 "it's safe" for a blind user.
 """
 import re
+from datetime import datetime, timezone
 
 LANG_NAMES = {"en": "English", "ar": "Arabic", "fr": "French"}
 
@@ -22,7 +23,10 @@ SYSTEM_PROMPT = (
     "4. If the frames do not show enough to answer, say you are not sure.\n"
     "5. If you read text, quote it exactly as it appears.\n"
     "6. Do not identify people. Say 'a person' only.\n"
-    "7. Reply in the language the user asked for."
+    "7. Reply in the language the user asked for.\n"
+    "8. The person cannot see the frames. Never mention frames, images, pictures or their "
+    "numbers. Speak as if you saw it together, and say WHEN using the time given for each "
+    "moment (e.g. 'about 3 minutes ago'). For what is in front of them now, just describe it."
 )
 
 _BANNED = {
@@ -103,12 +107,36 @@ def review(text: str, lang: str, allowed: str = "") -> tuple[str, bool]:
     return text.strip(), False
 
 
-def build_user_prompt(question: str, lang: str, frames: list) -> str:
-    """frames: objects with .timestamp, .ocr_text, .objects (see app.search.Frame)."""
+def how_long_ago(timestamp: str, now: datetime | None = None) -> str:
+    """ISO timestamp -> 'just now' / 'about 3 minutes ago' (English; the VLM translates it)."""
+    try:
+        t = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return "at an unknown time"
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    s = ((now or datetime.now(timezone.utc)) - t).total_seconds()
+    if s < 45:  # also covers small clock differences between our PCs
+        return "just now"
+    if s < 90:
+        return "about a minute ago"
+    if s < 3600:
+        return f"about {round(s / 60)} minutes ago"
+    if s < 5400:
+        return "about an hour ago"
+    return f"about {round(s / 3600)} hours ago"
+
+
+def build_user_prompt(question: str, lang: str, frames: list, now: datetime | None = None) -> str:
+    """frames: objects with .timestamp, .ocr_text, .objects (see app.search.Frame).
+
+    Each frame is given with how long ago it was seen, so the answer can say "about 3 minutes
+    ago" instead of "in the first frame" (the user cannot see frames).
+    """
     lines = []
     for i, f in enumerate(frames, 1):
         lines.append(
-            f"Frame {i} (seen at {f.timestamp}): text read: {f.ocr_text or 'none'}; "
+            f"Frame {i}, seen {how_long_ago(f.timestamp, now)}: text read: {f.ocr_text or 'none'}; "
             f"objects: {', '.join(f.objects) or 'none'}"
         )
     return (
