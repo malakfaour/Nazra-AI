@@ -1,8 +1,16 @@
+import pytest
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _mock_mode(monkeypatch):
+    """These tests send fake audio, so they always use the mock answer, even when .env has MOCK=0."""
+    monkeypatch.setattr(settings, "mock", True)
 
 
 def test_health():
