@@ -97,3 +97,22 @@ def test_blank_text_or_recent_order_returns_newest_frames(tmp_path):
 
 def test_search_validates_k(tmp_path):
     assert _client(tmp_path).post("/search", json={"text": "x", "k": 0}).status_code == 422
+
+
+PAGE = ("After birth young mammals need their parents to take care of them Birds take care of their young "
+        "once they hatch out They prepare their nests and keep them warm Insects lay their eggs in environments "
+        "suitable for their larvae IMPORTANT WORDS Umbilical cord Incubation Hatching Metamorphosis Larva "
+        "Cocoon Molting Chrysalis read")
+
+
+def test_short_query_words_do_not_fuzzy_match_a_page_full_of_text():
+    # "car" ~ "care" and "red" ~ "read" used to make "a red sports car" score 0.6 on a textbook page
+    assert text_score("is there a red sports car", PAGE, []) == 0.0
+    assert text_score("take care of young", PAGE, []) == 1.0  # exact words still match
+    assert text_score("hatching", PAGE, []) == 1.0
+
+
+def test_short_text_keeps_fuzzy_matching_for_short_words():
+    assert text_score("where is the exit", "EXT", []) == 1.0   # live test: the sign was read as EXT
+    assert text_score("door", "DOORS", []) == 1.0              # a 4-letter word still matches a slip on a sign
+    assert text_score("door", PAGE + " doors", []) == 0.0     # ...but not on a page full of text

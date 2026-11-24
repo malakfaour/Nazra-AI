@@ -1,0 +1,122 @@
+[
+  {
+    "image": "arabic1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 10.75
+  },
+  {
+    "image": "assembly_exit.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.16
+  },
+  {
+    "image": "blurry_stop.png",
+    "stored": false,
+    "reason": "blurry",
+    "seconds": 0.01
+  },
+  {
+    "image": "bottle1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 14.94
+  },
+  {
+    "image": "chair1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.71
+  },
+  {
+    "image": "dark_door.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.51
+  },
+  {
+    "image": "door1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 8.02
+  },
+  {
+    "image": "door_closed.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.05
+  },
+  {
+    "image": "exit_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.48
+  },
+  {
+    "image": "highway_signs.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.61
+  },
+  {
+    "image": "honey_jar.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.59
+  },
+  {
+    "image": "private_room.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.51
+  },
+  {
+    "image": "restricted_area.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.72
+  },
+  {
+    "image": "stairs_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.56
+  },
+  {
+    "image": "stop_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.41
+  },
+  {
+    "image": "table1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.37
+  },
+  {
+    "image": "test1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.09
+  },
+  {
+    "image": "text_ar.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 35.01
+  },
+  {
+    "image": "text_eng.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 53.54
+  },
+  {
+    "image": "tomato_bottle.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.85
+  }
+]

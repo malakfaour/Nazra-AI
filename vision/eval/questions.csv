@@ -33,3 +33,18 @@ Is there a bus coming?,en,,
 Where is the elevator?,en,,
 Is there a red sports car?,en,,
 هل يوجد مصعد؟,ar,is there an elevator,
+Is there a chair?,en,,chair1.jpg
+Can you see a blue chair?,en,,chair1.jpg
+Where is the table?,en,,table1.jpg
+Is there a small round table?,en,,table1.jpg
+Is there a bottle of pineapple juice?,en,,bottle1.jpg
+What kind of juice is in the bottle?,en,pineapple juice bottle,bottle1.jpg
+Is there a bottle?,en,,bottle1.jpg|tomato_bottle.png|honey_jar.png
+Where is the door?,en,,door1.jpg|door_closed.png|dark_door.png|private_room.png
+Is there a wooden door?,en,,door1.jpg
+Is there a page about mammals and birds?,en,page about mammals and birds,text_eng.jpg
+What are the important words on the page?,en,important words page,text_eng.jpg
+هل يوجد صفحة مكتوبة بالعربية؟,ar,a page written in Arabic,text_ar.jpg
+ما هي القصة عن شجرة الكرز؟,ar,a story about a man and a cherry tree,text_ar.jpg
+Is there a laptop?,en,,
+Is there a cat on the sofa?,en,,

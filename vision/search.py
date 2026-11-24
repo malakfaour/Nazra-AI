@@ -21,6 +21,10 @@ _STOP = {
 }
 
 
+FUZZY_MIN_LEN = 5      # shorter query words need an exact match on frames with a lot of text
+SHORT_TEXT_WORDS = 8   # a frame with at most this many distinct words counts as short text (sign, label)
+
+
 def _tokens(text: str) -> list[str]:
     return [t for t in re.findall(r"\w+", text.lower()) if len(t) >= 3]
 
@@ -30,8 +34,19 @@ def text_score(query: str, ocr_text: str, objects: list[str]) -> float:
     if not q:
         return 0.0
     have = set(_tokens(ocr_text)) | {t for o in objects for t in _tokens(o)}
-    hits = sum(1 for t in q if any(t == h or SequenceMatcher(None, t, h).ratio() >= 0.8 for h in have))
-    return hits / len(q)
+    # A short query word ("car", "red") fuzzy-matches some word ("care", "read") on any page full of text, so
+    # short words must match exactly there. On short text (a sign or label) the fuzzy match stays on for them,
+    # because that is where OCR slips like "EXT" for "EXIT" happen.
+    short_text = len(have) <= SHORT_TEXT_WORDS
+
+    def found(t: str) -> bool:
+        if t in have:
+            return True
+        if len(t) < FUZZY_MIN_LEN and not short_text:
+            return False
+        return any(SequenceMatcher(None, t, h).ratio() >= 0.8 for h in have)
+
+    return sum(1 for t in q if found(t)) / len(q)
 
 
 def clip_score(sim: float, low: float | None = None, high: float | None = None) -> float:

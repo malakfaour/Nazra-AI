@@ -1,0 +1,50 @@
+﻿question,language,search_text,expected_image,top1_image,top1_score,top_images,passes_threshold,correct_at_1,correct_at_3,search_ms
+Is the door open or closed?,en,closed door sign,door_closed.png,door_closed.png,0.8611,door_closed.png | test1.jpg | door1.jpg,True,True,True,645
+What does the sign on the door say?,en,sign hanging on a door,door_closed.png|test1.jpg|private_room.png,test1.jpg,0.6878,test1.jpg | exit_sign.png | door1.jpg,True,True,True,113
+What does the private room sign say?,en,private room,private_room.png,private_room.png,0.97,private_room.png | door1.jpg | chair1.jpg,True,True,True,112
+Where is the emergency exit?,en,emergency exit,assembly_exit.png|exit_sign.png,assembly_exit.png,0.9677,assembly_exit.png | exit_sign.png | door1.jpg,True,True,True,110
+Which way is the exit?,en,exit sign with arrow,exit_sign.png|assembly_exit.png,exit_sign.png,0.8702,exit_sign.png | assembly_exit.png | arabic1.jpg,True,True,True,137
+Where is the assembly point?,en,assembly point,assembly_exit.png,assembly_exit.png,0.97,assembly_exit.png | restricted_area.png | arabic1.jpg,True,True,True,111
+Is there a stop sign?,en,stop sign,stop_sign.png|blurry_stop.png,stop_sign.png,0.9524,stop_sign.png | arabic1.jpg | restricted_area.png,True,True,True,112
+Where are the stairs?,en,stairs,stairs_sign.png,stairs_sign.png,0.9612,stairs_sign.png | door1.jpg | chair1.jpg,True,True,True,188
+What is written on the highway sign?,en,highway road sign,highway_signs.png,highway_signs.png,0.5939,highway_signs.png | arabic1.jpg | assembly_exit.png,True,True,True,128
+Which way is Bur Dubai?,en,bur dubai,highway_signs.png,highway_signs.png,0.9555,highway_signs.png | restricted_area.png | arabic1.jpg,True,True,True,152
+Is this area restricted?,en,restricted area,restricted_area.png,restricted_area.png,0.9555,restricted_area.png | arabic1.jpg | door1.jpg,True,True,True,120
+Who is allowed in?,en,authorized personnel only,restricted_area.png,restricted_area.png,0.9344,restricted_area.png | arabic1.jpg | door1.jpg,True,True,True,120
+Which vehicles are allowed?,en,authorized vehicles only,arabic1.jpg,arabic1.jpg,0.958,arabic1.jpg | restricted_area.png | door1.jpg,True,True,True,144
+What is the brand of the honey?,en,organic honey supreme quality,honey_jar.png,honey_jar.png,0.7675,honey_jar.png | bottle1.jpg | tomato_bottle.png,True,True,True,141
+How much honey is in the jar?,en,net weight honey,honey_jar.png,honey_jar.png,0.7417,honey_jar.png | bottle1.jpg | restricted_area.png,True,True,True,128
+What drink is in the bottle?,en,tomato juice bottle,tomato_bottle.png,tomato_bottle.png,0.79,tomato_bottle.png | bottle1.jpg | honey_jar.png,True,True,True,114
+What are the ingredients?,en,ingredients,tomato_bottle.png,bottle1.jpg,0.2669,bottle1.jpg | text_eng.jpg | door1.jpg,True,False,False,127
+Is the room dark?,en,dark room with an open door,dark_door.png|private_room.png,dark_door.png,0.7,dark_door.png | door1.jpg | private_room.png,True,True,True,120
+Can I go in here?,en,do not enter,restricted_area.png|arabic1.jpg|test1.jpg,test1.jpg,0.97,test1.jpg | restricted_area.png | arabic1.jpg,True,True,True,110
+ما المكتوب على اللافتة؟,ar,what is written on the sign,restricted_area.png|arabic1.jpg|test1.jpg|stop_sign.png|exit_sign.png|stairs_sign.png|assembly_exit.png|highway_signs.png|private_room.png|door_closed.png,exit_sign.png,0.9422,exit_sign.png | stop_sign.png | highway_signs.png,True,True,True,103
+أين مخرج الطوارئ؟,ar,emergency exit,assembly_exit.png|exit_sign.png,assembly_exit.png,0.9677,assembly_exit.png | exit_sign.png | door1.jpg,True,True,True,98
+أين نقطة التجمع؟,ar,assembly point,assembly_exit.png,assembly_exit.png,0.97,assembly_exit.png | restricted_area.png | arabic1.jpg,True,True,True,137
+هل توجد إشارة قف؟,ar,stop sign,stop_sign.png|blurry_stop.png,stop_sign.png,0.9524,stop_sign.png | arabic1.jpg | restricted_area.png,True,True,True,113
+أين الدرج؟,ar,stairs,stairs_sign.png,stairs_sign.png,0.9612,stairs_sign.png | door1.jpg | chair1.jpg,True,True,True,144
+ماذا يوجد في الجرة؟,ar,honey jar,honey_jar.png,honey_jar.png,0.7845,honey_jar.png | bottle1.jpg | tomato_bottle.png,True,True,True,132
+أين الطريق إلى بر دبي؟,ar,bur dubai,highway_signs.png,highway_signs.png,0.9555,highway_signs.png | restricted_area.png | arabic1.jpg,True,True,True,129
+من المسموح له بالدخول؟,ar,authorized personnel only,restricted_area.png,restricted_area.png,0.9344,restricted_area.png | arabic1.jpg | door1.jpg,True,True,True,101
+ما المكتوب على الباب؟,ar,what is written on the door,test1.jpg|door_closed.png|private_room.png,door1.jpg,0.9564,door1.jpg | test1.jpg | door_closed.png,True,False,True,117
+هل الغرفة مظلمة؟,ar,dark room,dark_door.png|private_room.png,private_room.png,0.5546,private_room.png | dark_door.png | door1.jpg,True,True,True,113
+Where is the pharmacy?,en,Where is the pharmacy?,,door1.jpg,0.2787,door1.jpg | exit_sign.png | assembly_exit.png,True,False,False,117
+Is there a bus coming?,en,Is there a bus coming?,,highway_signs.png,0.2913,highway_signs.png | restricted_area.png | door1.jpg,True,False,False,151
+Where is the elevator?,en,Where is the elevator?,,door1.jpg,0.5694,door1.jpg | private_room.png | restricted_area.png,True,False,False,117
+Is there a red sports car?,en,Is there a red sports car?,,text_eng.jpg,0.6,text_eng.jpg | restricted_area.png | tomato_bottle.png,True,False,False,130
+هل يوجد مصعد؟,ar,is there an elevator,,door1.jpg,0.4923,door1.jpg | private_room.png | test1.jpg,True,False,False,122
+Is there a chair?,en,Is there a chair?,chair1.jpg,chair1.jpg,0.9481,chair1.jpg | door1.jpg | restricted_area.png,True,True,True,117
+Can you see a blue chair?,en,Can you see a blue chair?,chair1.jpg,chair1.jpg,0.8298,chair1.jpg | door1.jpg | tomato_bottle.png,True,True,True,138
+Where is the table?,en,Where is the table?,table1.jpg,table1.jpg,0.9381,table1.jpg | door1.jpg | highway_signs.png,True,True,True,117
+Is there a small round table?,en,Is there a small round table?,table1.jpg,table1.jpg,0.6879,table1.jpg | door1.jpg | chair1.jpg,True,True,True,209
+Is there a bottle of pineapple juice?,en,Is there a bottle of pineapple juice?,bottle1.jpg,bottle1.jpg,0.88,bottle1.jpg | honey_jar.png | tomato_bottle.png,True,True,True,112
+What kind of juice is in the bottle?,en,pineapple juice bottle,bottle1.jpg,bottle1.jpg,0.88,bottle1.jpg | honey_jar.png | tomato_bottle.png,True,True,True,109
+Is there a bottle?,en,Is there a bottle?,bottle1.jpg|tomato_bottle.png|honey_jar.png,bottle1.jpg,0.2137,bottle1.jpg | door1.jpg | restricted_area.png,False,False,False,103
+Where is the door?,en,Where is the door?,door1.jpg|door_closed.png|dark_door.png|private_room.png,door1.jpg,0.9586,door1.jpg | test1.jpg | door_closed.png,True,True,True,103
+Is there a wooden door?,en,Is there a wooden door?,door1.jpg,door1.jpg,0.8035,door1.jpg | test1.jpg | door_closed.png,True,True,True,125
+Is there a page about mammals and birds?,en,page about mammals and birds,text_eng.jpg,text_eng.jpg,0.6804,text_eng.jpg | text_ar.jpg | door1.jpg,True,True,True,145
+What are the important words on the page?,en,important words page,text_eng.jpg,text_eng.jpg,0.8625,text_eng.jpg | text_ar.jpg | door1.jpg,True,True,True,111
+هل يوجد صفحة مكتوبة بالعربية؟,ar,a page written in Arabic,text_ar.jpg,text_ar.jpg,0.7,text_ar.jpg | highway_signs.png | stop_sign.png,True,True,True,103
+ما هي القصة عن شجرة الكرز؟,ar,a story about a man and a cherry tree,text_ar.jpg,text_eng.jpg,0.1458,text_eng.jpg | text_ar.jpg | tomato_bottle.png,False,False,False,127
+Is there a laptop?,en,Is there a laptop?,,door1.jpg,0.1026,door1.jpg | table1.jpg | text_ar.jpg,False,True,True,151
+Is there a cat on the sofa?,en,Is there a cat on the sofa?,,chair1.jpg,0.1101,chair1.jpg | tomato_bottle.png | text_eng.jpg,False,True,True,146
