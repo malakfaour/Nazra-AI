@@ -1,0 +1,122 @@
+[
+  {
+    "image": "arabic1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 15.42
+  },
+  {
+    "image": "assembly_exit.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.84
+  },
+  {
+    "image": "blurry_stop.png",
+    "stored": false,
+    "reason": "blurry",
+    "seconds": 0.02
+  },
+  {
+    "image": "bottle1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 15.98
+  },
+  {
+    "image": "chair1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.71
+  },
+  {
+    "image": "dark_door.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.71
+  },
+  {
+    "image": "door1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.9
+  },
+  {
+    "image": "door_closed.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.77
+  },
+  {
+    "image": "exit_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.08
+  },
+  {
+    "image": "highway_signs.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.0
+  },
+  {
+    "image": "honey_jar.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.73
+  },
+  {
+    "image": "private_room.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.72
+  },
+  {
+    "image": "restricted_area.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.27
+  },
+  {
+    "image": "stairs_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.72
+  },
+  {
+    "image": "stop_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.07
+  },
+  {
+    "image": "table1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.89
+  },
+  {
+    "image": "test1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.17
+  },
+  {
+    "image": "text_ar.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 36.81
+  },
+  {
+    "image": "text_eng.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 60.84
+  },
+  {
+    "image": "tomato_bottle.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.27
+  }
+]
