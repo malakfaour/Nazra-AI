@@ -268,3 +268,46 @@ def test_memory_question_below_tuned_threshold_is_not_sure(real_mode, monkeypatc
     monkeypatch.setattr(pipeline, "search_frames", fake_search)
     body = post_ask("en").json()
     assert body["answer"] == safety.not_sure("en") and body["frame_ids"] == []
+
+
+# --- silence and a search service that is down ---
+
+
+def test_silent_recording_says_not_heard_and_does_not_search(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("", "ar", 0.4))
+
+    async def boom(*a, **k):
+        raise AssertionError("search must not be called for silence")
+
+    monkeypatch.setattr(pipeline, "search_frames", boom)
+    body = post_ask("ar").json()
+    assert body["answer"] == safety.not_heard("ar") and body["frame_ids"] == []
+
+
+def test_noise_only_transcript_counts_as_silence(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: (" ... ", "en", 0.3))
+    assert post_ask().json()["answer"] == safety.not_heard("en")
+
+
+def test_search_down_gives_spoken_unavailable_not_500(real_mode, monkeypatch):
+    async def down(*a, **k):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(pipeline, "search_frames", down)
+    r = post_ask("en")
+    assert r.status_code == 200
+    assert r.json()["answer"] == safety.unavailable("en") and r.json()["confidence"] == 0.0
+
+
+def test_frame_image_download_failure_gives_spoken_unavailable(real_mode, monkeypatch):
+    async def fake_search(text, k=3, **kw):
+        return [frame(0.9, 7)]
+
+    async def broken_fetch(f):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    monkeypatch.setattr(pipeline, "fetch_image", broken_fetch)
+    body = post_ask("fr").json()
+    assert body["answer"] == safety.unavailable("en")  # stt fake says "en"
+    assert body["frame_ids"] == [7]

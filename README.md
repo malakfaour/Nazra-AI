@@ -290,7 +290,11 @@ Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client
 
 **Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `order: "recent"` and `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. If no frame is recent, the answer is "I'm not sure". Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
 
-**Cannot reach the vision model** (no internet, bad key, rate limit): the answer is "Sorry, I can't answer right now. Please try again in a moment." (EN/AR/FR) and `WS /events` sends stage `error`. One automatic retry on HTTP 429/500/503.
+**Cannot reach the vision model or Rana's search** (no internet, bad key, rate limit, her laptop or Tailscale down): the answer is "Sorry, I can't answer right now. Please try again in a moment." (EN/AR/FR) and `WS /events` sends stage `error`, so the user always hears something instead of the app getting an HTTP 500. One automatic retry on Gemini HTTP 429/500/503.
+
+**Silent recording** (button pressed, nothing said): the answer is "I didn't hear a question. Please try again." and nothing is searched. Without this, a blank question would reach `/search`, which treats blank text as "newest frames", and the assistant would describe the last view unasked.
+
+**Startup and history.** With `MOCK=0`, Whisper loads in the background at startup (`WHISPER_PRELOAD=1`, about 7 s), so the first question is no slower than the rest. `GET /qa-history` is kept in `QA_HISTORY_FILE` (default `backend/data/qa_history.jsonl`, git-ignored) and survives restarts; entries older than `FRAME_RETENTION_HOURS` are dropped, like the frames. CORS is on (`CORS_ORIGINS`, default `*`) so a browser dashboard can read `/qa-history`.
 
 **Mixed-script check.** The local 2B model sometimes leaks Chinese or English words into Arabic answers ("ولا有任何 نص", "مirror"). In the Day 3 benchmark that was 9 of 18 Arabic answers. `safety.problem()` flags any CJK/Cyrillic/Thai/Hangul text, Latin words in Arabic answers, and Arabic words in English/French answers. Words that appear in the frames' OCR text or in the question are allowed, so signs can still be quoted exactly. A flagged answer is retried once with a "write every word in <language>" note, then replaced by "I'm not sure".
 
