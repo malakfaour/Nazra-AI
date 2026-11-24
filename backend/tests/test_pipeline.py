@@ -147,6 +147,13 @@ from app import routing
         "ماذا يوجد أمامي؟",
         "شو في قدامي",
         "Qu'y a-t-il devant moi ?",
+        # phrasings from Nour's integration test (Nov 24) that used to go to memory search
+        "What objects can you see?",
+        "Hello, how are you? What object you can see?",
+        "Can you see a chair?",
+        "Do you see any stairs?",
+        "Is there a chair here?",
+        "Que vois-tu ?",
     ],
 )
 def test_now_questions(q):
@@ -162,6 +169,8 @@ def test_now_questions(q):
         "ماذا كان مكتوب على الباب الذي مررت به؟",
         "ما هو المكان",  # 'كان' inside 'المكان' must not count as past
         "Qu'est-ce qui était écrit sur la porte ?",
+        "Did you see a chair?",  # past cue wins
+        "Where did I see the chair?",
     ],
 )
 def test_not_now_questions(q):
@@ -192,7 +201,7 @@ def test_now_question_uses_newest_frames_even_with_low_score(real_mode, monkeypa
     assert body["confidence"] >= settings.search_min_score
 
 
-def test_now_question_with_no_recent_frames_is_not_sure(real_mode, monkeypatch):
+def test_now_question_with_no_recent_frames_says_camera_is_off(real_mode, monkeypatch):
     monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("what is in front of me", "en", 0.99))
 
     async def fake_search(text, k=3, **kw):
@@ -200,7 +209,7 @@ def test_now_question_with_no_recent_frames_is_not_sure(real_mode, monkeypatch):
 
     monkeypatch.setattr(pipeline, "search_frames", fake_search)
     body = post_ask("en").json()
-    assert body["answer"] == safety.not_sure("en") and body["confidence"] == 0.0
+    assert body["answer"] == safety.no_live_view("en") and body["confidence"] == 0.0
 
 
 def test_mixed_script_answer_is_retried_with_language_note(real_mode, monkeypatch):
@@ -311,3 +320,35 @@ def test_frame_image_download_failure_gives_spoken_unavailable(real_mode, monkey
     body = post_ask("fr").json()
     assert body["answer"] == safety.unavailable("en")  # stt fake says "en"
     assert body["frame_ids"] == [7]
+
+
+# --- search text cleanup ---
+
+
+@pytest.mark.parametrize(
+    "said, sent",
+    [
+        ("Hello, how are you? Where did I see the chair?", "Where did I see the chair?"),
+        ("Where is the exit? Where is the exit?", "Where is the exit?"),
+        ("Where did I see a chair? Blah blah blah blah", "Where did I see a chair?"),
+        ("Um. Okay. Thanks.", "Um. Okay. Thanks."),  # nothing left: keep the original
+        ("Hello sign", "Hello sign"),  # a real sign reading "Hello" is not dropped
+        ("مرحبا. وين شفت الكرسي؟", "وين شفت الكرسي؟"),
+    ],
+)
+def test_search_query_drops_chatter(said, sent):
+    assert routing.search_query(said) == sent
+
+
+def test_memory_search_gets_the_cleaned_text(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("Hi there. Where did I see the chair?", "en", 0.99))
+    got = {}
+
+    async def fake_search(text, k=3, **kw):
+        got["text"] = text
+        return []
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    body = post_ask("en").json()
+    assert got["text"] == "Where did I see the chair?"
+    assert body["answer"] == safety.not_sure("en")  # memory question: still "not sure"

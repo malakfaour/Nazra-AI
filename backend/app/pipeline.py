@@ -84,15 +84,17 @@ async def run(audio_path: str, language: str) -> AskResponse:
     await hub.publish("status", "searching", transcript=text)
     # CLIP search works best in English
     search_text = text if lang == "en" else await asyncio.to_thread(stt.translate_to_english, audio_path)
+    # "Hello, how are you? Where did I see the chair?" -> "Where did I see the chair?"
+    search_text = routing.search_query(search_text or text)
     try:
-        frames, confidence, about_now = await _find_frames(text, search_text or text)
+        frames, confidence, about_now = await _find_frames(text, search_text)
     except httpx.HTTPError as e:  # Rana's laptop off, Tailscale down, vision API stopped
         return await _cannot_answer(text, lang, f"search unavailable: {e!r}")
 
     if not frames:
-        return AskResponse(
-            transcript=text, language=lang, answer=safety.not_sure(lang), frame_ids=[], confidence=confidence
-        )
+        # about now + nothing in the time window = the camera isn't sending; say that, not "not sure"
+        answer = safety.no_live_view(lang) if about_now else safety.not_sure(lang)
+        return AskResponse(transcript=text, language=lang, answer=answer, frame_ids=[], confidence=confidence)
 
     await hub.publish("status", "answering", frames=[f.id for f in frames], about_now=about_now)
     from .vlm import VLMUnavailable, ask_vlm
