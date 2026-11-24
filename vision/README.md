@@ -65,10 +65,13 @@ Interactive API docs: http://localhost:8001/docs
 | Endpoint | Input | Output |
 |---|---|---|
 | `POST /ingest/frame` | multipart: `image`, `timestamp` (ISO, optional), `device_id` (default `phone`) | `{stored, reason, frame_id, ocr_text, objects}`. `reason` is `ok`, `blurry`, `duplicate` or `busy`; `frame_id` is `null` when not stored |
-| `POST /search` | `{text, start, end, k, order}` (`start`, `end`, `order` optional) | `{frames: [{id, timestamp, score, ocr_text, objects, image_url}]}`, best first |
+| `POST /search` | `{text, start, end, k, order, text_original}` (`start`, `end`, `order`, `text_original` optional) | `{frames: [{id, timestamp, score, ocr_text, objects, image_url}]}`, best first |
 | `GET /frames/{id}/image` | `?thumb=1` for the thumbnail | the JPEG (404 if deleted by the retention job) |
 | `GET /frames` | `start`, `end`, `limit` (default 50) | newest first, for the dashboard timeline |
 | `GET /health` | | `{"status": "ok"}` |
+
+`text_original` is the question as spoken (e.g. Arabic): `text` (English) is used for CLIP, and both are matched against
+the OCR text (the better one counts). Missing or equal to `text`: nothing changes.
 
 `/search` with a blank `text`, or `"order": "recent"`, returns the newest `k` frames with score 1.0 (for questions about
 what is in front of the user right now).

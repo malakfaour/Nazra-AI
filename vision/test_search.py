@@ -116,3 +116,24 @@ def test_short_text_keeps_fuzzy_matching_for_short_words():
     assert text_score("where is the exit", "EXT", []) == 1.0   # live test: the sign was read as EXT
     assert text_score("door", "DOORS", []) == 1.0              # a 4-letter word still matches a slip on a sign
     assert text_score("door", PAGE + " doors", []) == 0.0     # ...but not on a page full of text
+
+
+AR_PAGE = "قصة عن شجرة الكرز في الحديقة. كانت الشجرة كبيرة وجميلة"
+
+
+def test_arabic_question_matches_arabic_ocr_text():
+    # spelling variants and the "al" prefix must not matter
+    assert text_score("ما هي القصة عن شجرة الكرز؟", AR_PAGE, []) == 1.0
+    assert text_score("قصه عن شجره الكرز", AR_PAGE, []) == 1.0
+    assert text_score("ماذا يوجد في الحديقة", "الحَديقَة", []) == 1.0
+
+
+def test_text_original_is_matched_against_ocr_and_is_optional():
+    cand = {"id": 1, "sim": 0.1, "ocr_text": AR_PAGE, "objects": [], "captured_at": _t(1)}
+    q = "what is the story about the cherry tree"
+    base = rank([cand], q)[0]["score"]
+    assert rank([cand], q, None)[0]["score"] == base
+    assert rank([cand], q, q)[0]["score"] == base
+    assert rank([cand], q, "")[0]["score"] == base
+    assert rank([cand], q, "ما هي القصة عن شجرة الكرز؟")[0]["score"] > base + 0.4
+
