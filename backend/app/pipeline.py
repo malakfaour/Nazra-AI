@@ -2,6 +2,8 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import httpx
+
 from . import routing, safety, stt
 from .config import settings
 from .events import hub
@@ -54,17 +56,38 @@ async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], fl
     return frames, top, False
 
 
+def _has_words(text: str) -> bool:
+    return any(ch.isalpha() for ch in text)
+
+
+async def _cannot_answer(text: str, lang: str, reason: str, frame_ids: list[int] | None = None) -> AskResponse:
+    """A spoken 'sorry, not now' instead of an HTTP 500 the user would never hear."""
+    await hub.publish("status", "error", reason=reason[:200])
+    return AskResponse(
+        transcript=text, language=lang, answer=safety.unavailable(lang),
+        frame_ids=frame_ids or [], confidence=0.0,
+    )
+
+
 async def run(audio_path: str, language: str) -> AskResponse:
     await hub.publish("status", "transcribing")
     hint = None if language == "auto" else language
     text, lang, _ = await asyncio.to_thread(stt.transcribe, audio_path, hint)
     if lang not in stt.SUPPORTED:
-        lang = "en"
+        lang = hint or "en"
+
+    # Silence or noise: don't search. Rana's /search treats blank text as "newest frames", so the
+    # assistant would describe the last view as if it had been asked something.
+    if not _has_words(text):
+        return AskResponse(transcript=text, language=lang, answer=safety.not_heard(lang), frame_ids=[], confidence=0.0)
 
     await hub.publish("status", "searching", transcript=text)
     # CLIP search works best in English
     search_text = text if lang == "en" else await asyncio.to_thread(stt.translate_to_english, audio_path)
-    frames, confidence, about_now = await _find_frames(text, search_text)
+    try:
+        frames, confidence, about_now = await _find_frames(text, search_text or text)
+    except httpx.HTTPError as e:  # Rana's laptop off, Tailscale down, vision API stopped
+        return await _cannot_answer(text, lang, f"search unavailable: {e!r}")
 
     if not frames:
         return AskResponse(
@@ -74,7 +97,10 @@ async def run(audio_path: str, language: str) -> AskResponse:
     await hub.publish("status", "answering", frames=[f.id for f in frames], about_now=about_now)
     from .vlm import VLMUnavailable, ask_vlm
 
-    images = [await fetch_image(f) for f in frames]
+    try:
+        images = [await fetch_image(f) for f in frames]
+    except httpx.HTTPError as e:
+        return await _cannot_answer(text, lang, f"frame images unavailable: {e!r}", [f.id for f in frames])
     prompt = safety.build_user_prompt(text, lang, frames)
     # words the answer may quote even if they are in another script (signs, the question itself)
     allowed = " ".join([text, *(f.ocr_text for f in frames)])
@@ -84,11 +110,7 @@ async def run(audio_path: str, language: str) -> AskResponse:
             raw = await ask_vlm(prompt, images)
         except VLMUnavailable as e:
             # say so honestly instead of failing silently (e.g. no internet during the demo)
-            await hub.publish("status", "error", reason=str(e)[:200])
-            return AskResponse(
-                transcript=text, language=lang, answer=safety.unavailable(lang),
-                frame_ids=[f.id for f in frames], confidence=0.0,
-            )
+            return await _cannot_answer(text, lang, str(e), [f.id for f in frames])
         issue = safety.problem(raw, lang, allowed)
         if issue is None:
             answer = raw.strip()

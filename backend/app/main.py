@@ -5,25 +5,50 @@
 Docs / OpenAPI spec: http://localhost:8000/docs  and  /openapi.json
 MOCK=1 (default) returns canned answers; MOCK=0 runs the real pipeline (Whisper on CPU + Gemini; set GEMINI_API_KEY).
 """
+import asyncio
+import logging
 import os
 import tempfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 
+from . import history, pipeline, stt
 from .config import settings
 from .events import hub, now_iso
-from . import pipeline
 from .schemas import AskResponse, HealthResponse, QAItem
+
+log = logging.getLogger("uvicorn.error")  # shown in the uvicorn terminal
+
+
+def _preload_whisper() -> None:
+    try:
+        stt._get_model()
+        log.info("Whisper %s loaded", settings.whisper_model)
+    except Exception:  # the first question will try again and report the real error
+        log.exception("Whisper preload failed")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    history.load()
+    if not settings.mock and settings.whisper_preload:
+        # in the background: the server answers /health at once while the model loads
+        asyncio.get_running_loop().run_in_executor(None, _preload_whisper)
+    yield
+
 
 app = FastAPI(
     title="Nazra API",
     version="0.1.0",
     description="Ask a spoken question about what the camera recently saw.",
+    lifespan=lifespan,
 )
-
-_history: list[QAItem] = []
+# lets browser pages (the dashboard) read /qa-history; the API has no cookies or logins
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
 MOCK_ANSWERS = {
     "en": "I'm not sure. This is a mock answer.",
@@ -72,7 +97,7 @@ async def ask(
         finally:
             os.unlink(tmp.name)
 
-    _history.append(QAItem(id=len(_history) + 1, asked_at=now_iso(), **result.model_dump()))
+    history.add(result)
     await hub.publish("qa", "done", answer=result.answer)
     await hub.publish("status", "idle")
     return result
@@ -81,7 +106,7 @@ async def ask(
 @app.get("/qa-history", response_model=list[QAItem], tags=["qa"])
 async def qa_history(limit: int = 50) -> list[QAItem]:
     """Newest first. Used by the dashboard."""
-    return list(reversed(_history))[:limit]
+    return history.recent(limit)
 
 
 @app.websocket("/events")

@@ -51,6 +51,18 @@ _UNAVAILABLE = {
 }
 
 
+_NOT_HEARD = {
+    "en": "I didn't hear a question. Please try again.",
+    "ar": "لم أسمع سؤالًا. حاول مرة أخرى من فضلك.",
+    "fr": "Je n'ai pas entendu de question. Veuillez réessayer.",
+}
+
+
+def not_heard(lang: str) -> str:
+    """Spoken when the recording was silent or Whisper heard no words."""
+    return _NOT_HEARD.get(lang, _NOT_HEARD["en"])
+
+
 def not_sure(lang: str) -> str:
     return _NOT_SURE.get(lang, _NOT_SURE["en"])
 

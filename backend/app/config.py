@@ -20,6 +20,8 @@ class Settings:
     # CPU by default: Whisper small needs no GPU or PyTorch (a few seconds for a short question)
     whisper_device: str = os.getenv("WHISPER_DEVICE", "cpu")
     whisper_compute_type: str = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+    # load Whisper in the background at startup, so the first question isn't ~30 s slower
+    whisper_preload: bool = os.getenv("WHISPER_PRELOAD", "1") == "1"
     # "gemini" (cloud API, default: no model download) or "local" (Hugging Face model on the GPU,
     # needs requirements-local.txt + PyTorch; offline fallback)
     vlm_provider: str = os.getenv("VLM_PROVIDER", "gemini").lower()
@@ -45,6 +47,12 @@ class Settings:
     # MOCK_SEARCH=1: use images from TEST_IMAGES_DIR instead of calling Rana's /search
     mock_search: bool = _flag("MOCK_SEARCH", "0")
     test_images_dir: Path = Path(os.getenv("TEST_IMAGES_DIR", str(BACKEND_DIR / "test_images")))
+    # Q&A history survives restarts; entries older than FRAME_RETENTION_HOURS are dropped (privacy)
+    # a relative path is taken from the repo root (where .env is), not from where uvicorn runs
+    qa_history_file: Path = BACKEND_DIR.parent / os.getenv("QA_HISTORY_FILE", "backend/data/qa_history.jsonl")
+    retention_hours: float = float(os.getenv("FRAME_RETENTION_HOURS", "4"))
+    # browsers (Nour's dashboard, Rana's timeline page) may call this API; comma-separated or *
+    cors_origins: list[str] = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 
 
 settings = Settings()
