@@ -58,6 +58,18 @@ _NOT_HEARD = {
 }
 
 
+_NO_LIVE_VIEW = {
+    "en": "I can't see anything right now. Please check that the camera is on.",
+    "ar": "لا أرى شيئًا الآن. تأكد من أن الكاميرا تعمل.",
+    "fr": "Je ne vois rien pour le moment. Vérifiez que la caméra est allumée.",
+}
+
+
+def no_live_view(lang: str) -> str:
+    """Spoken for a question about NOW when no frame arrived in the last NOW_WINDOW_S seconds."""
+    return _NO_LIVE_VIEW.get(lang, _NO_LIVE_VIEW["en"])
+
+
 def not_heard(lang: str) -> str:
     """Spoken when the recording was silent or Whisper heard no words."""
     return _NOT_HEARD.get(lang, _NOT_HEARD["en"])

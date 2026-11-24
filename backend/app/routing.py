@@ -19,7 +19,11 @@ _NOW = re.compile(
     "|".join([
         # English
         r"\b(in front of me|ahead of me|right now|at the moment|around me|where am i)\b",
-        r"\bwhat (do|can) you see\b",
+        # "what can you see", "can you see a chair", "what objects you can see", "do you see"
+        r"\b(can|do) you see\b",
+        r"\byou can see\b",
+        r"\bwhat('s| is) (here|there|around)\b",
+        r"^\W*(is|are) there\b",  # "Is there a chair?" (not "Where is there…" or "was there")
         r"\bwhat am i (looking at|holding|facing|pointing at)\b",
         r"\bwhat('s| is) (this|that)\b",
         r"\bdescribe (the |this )?(scene|room|place|view|this)\b",
@@ -29,10 +33,34 @@ _NOW = re.compile(
         # French
         r"\b(devant moi|maintenant|en ce moment|autour de moi|où suis-je)\b",
         r"\bqu'est-ce que (c'est|tu vois)\b",
-        r"\bque vois-tu\b",
+        r"\b(que vois-tu|tu vois|vois-tu)\b",
     ]),
     re.IGNORECASE,
 )
+
+# Chatter around the real question ("Hello, how are you? What can you see?"). It dilutes the
+# CLIP match, so it is dropped from the search text. Whole sentences only, never single words.
+_FILLER_WORD = (
+    r"(?:hello|hi|hey|okay|ok|so|um+|uh+|thanks?|thank you|please|test(?:ing)?|there|nazra"
+    r"|how are you(?: doing)?|blah"
+    r"|مرحبا|مرحباً|السلام عليكم|كيفك|كيف حالك|شكرا|شكرًا"
+    r"|bonjour|salut|ça va|merci)"
+)
+# a sentence made only of filler phrases, e.g. "Hello, how are you?" or "Blah blah blah"
+_FILLER = re.compile(rf"^\W*(?:{_FILLER_WORD}(?!\w)\W*)+$", re.IGNORECASE)
+_SENTENCE = re.compile(r"[^.?!؟]+[.?!؟]*")
+
+
+def search_query(text: str) -> str:
+    """The text sent to /search: filler sentences removed, repeated sentences once."""
+    kept, seen = [], set()
+    for s in (m.group().strip() for m in _SENTENCE.finditer(text or "")):
+        key = re.sub(r"\W+", " ", s).strip().lower()
+        if not key or _FILLER.match(s) or key in seen:
+            continue
+        seen.add(key)
+        kept.append(s)
+    return " ".join(kept) or (text or "").strip()
 
 _PAST = re.compile(
     "|".join([
