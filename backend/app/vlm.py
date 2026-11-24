@@ -140,11 +140,17 @@ async def _gemini(prompt: str, images: list[bytes], model_id: str | None, system
     }
     headers = {"x-goog-api-key": settings.gemini_api_key, "Api-Revision": settings.gemini_api_revision}
     async with httpx.AsyncClient(timeout=settings.gemini_timeout_s, transport=_transport) as c:
-        for attempt in range(2):  # one retry on rate limit / overload
+        for attempt in range(2):  # one retry on rate limit / overload / a network hiccup
             try:
                 r = await c.post(settings.gemini_url, json=body, headers=headers)
+            except httpx.TransportError as e:  # dropped connection, DNS, timeout
+                if attempt == 0:
+                    await asyncio.sleep(1.5)
+                    continue
+                # repr: str() of httpx timeouts is empty, which hid the cause in the logs
+                raise VLMUnavailable(f"Gemini request failed: {e!r}") from e
             except httpx.HTTPError as e:
-                raise VLMUnavailable(f"Gemini request failed: {e}") from e
+                raise VLMUnavailable(f"Gemini request failed: {e!r}") from e
             if r.status_code in (429, 500, 503) and attempt == 0:
                 await asyncio.sleep(1.5)
                 continue
