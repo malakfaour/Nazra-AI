@@ -37,7 +37,10 @@ def _newest_first(frames: list[Frame]) -> list[Frame]:
 
 
 async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], float, bool]:
-    """Return (frames, confidence, about_now). Empty frames means "I'm not sure"."""
+    """Return (frames, confidence, about_now). Empty frames means "I'm not sure".
+
+    question = as spoken (any language), search_text = cleaned English text for CLIP.
+    """
     if routing.is_about_now(question, search_text):
         start = (datetime.now(timezone.utc) - timedelta(seconds=settings.now_window_s)).isoformat(
             timespec="seconds"
@@ -52,7 +55,8 @@ async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], fl
         top = max((f.score for f in frames), default=0.0)
         return frames, (max(top, settings.search_min_score) if frames else 0.0), True
 
-    frames = await search_frames(search_text, k=settings.max_frames)
+    # the spoken question too, so an Arabic question can match Arabic OCR text (English can't)
+    frames = await search_frames(search_text, k=settings.max_frames, text_original=routing.search_query(question))
     top = max((f.score for f in frames), default=0.0)
     if top < settings.search_min_score:
         return [], top, False

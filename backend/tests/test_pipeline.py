@@ -352,3 +352,44 @@ def test_memory_search_gets_the_cleaned_text(real_mode, monkeypatch):
     body = post_ask("en").json()
     assert got["text"] == "Where did I see the chair?"
     assert body["answer"] == safety.not_sure("en")  # memory question: still "not sure"
+
+
+# --- text_original: the spoken question, so Arabic OCR text can match (Rana's /search, Nov 24) ---
+
+
+async def test_search_client_sends_text_original_only_when_it_differs(monkeypatch):
+    monkeypatch.setattr(settings, "mock_search", False)
+    bodies = []
+
+    def handler(req):
+        bodies.append(json.loads(req.content))
+        return httpx.Response(200, json={"frames": []})
+
+    t = httpx.MockTransport(handler)
+    await search.search_frames("where is the exit", text_original="وين المخرج؟", transport=t)
+    await search.search_frames("where is the exit", text_original="where is the exit", transport=t)
+    await search.search_frames("where is the exit", transport=t)
+    assert bodies[0]["text_original"] == "وين المخرج؟"
+    assert "text_original" not in bodies[1] and "text_original" not in bodies[2]  # unchanged contract
+
+
+def test_arabic_memory_question_sends_spoken_text_too(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("مرحبا. وين شفت لافتة المخرج؟", "ar", 0.97))
+    monkeypatch.setattr(stt, "translate_to_english", lambda p: "Hello. Where did I see the exit sign?")
+    got = {}
+
+    async def fake_search(text, k=3, text_original=None, **kw):
+        got.update(text=text, original=text_original)
+        return []
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    post_ask("ar")
+    assert got["text"] == "Where did I see the exit sign?"  # English for CLIP, chatter dropped
+    assert got["original"] == "وين شفت لافتة المخرج؟"  # as spoken, chatter dropped
+
+
+def test_now_window_default_is_60_seconds():
+    import os
+
+    if "NOW_WINDOW_S" not in os.environ:  # .env may override it
+        assert settings.now_window_s == 60

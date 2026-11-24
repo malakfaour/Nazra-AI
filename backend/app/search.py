@@ -1,7 +1,9 @@
 """Client for Rana's POST /search (vision/README.md, port 8001).
 
 Request : {"text": str (English), "start": iso|null, "end": iso|null, "k": int,
-           "order": "score" | "recent"}
+           "order": "score" | "recent", "text_original": str (optional)}
+          text_original = the question as spoken (e.g. Arabic): Rana matches it against the OCR text
+          too and keeps the better score, so an Arabic question can find an Arabic sign. CLIP uses "text".
 Response: {"frames": [{"id": int, "timestamp": iso, "score": float 0-1,
                        "ocr_text": str, "objects": [str], "image_url": str}]}, best first.
           order="recent" returns the newest k frames in [start, end] with score 1.0.
@@ -32,11 +34,14 @@ async def search_frames(
     start: str | None = None,
     end: str | None = None,
     order: str = "score",
+    text_original: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[Frame]:
     if settings.mock_search:
         return _mock_frames(k)
     body = {"text": text, "start": start, "end": end, "k": k, "order": order}
+    if text_original and text_original.strip() != text.strip():
+        body["text_original"] = text_original
     async with httpx.AsyncClient(base_url=settings.search_url, timeout=10, transport=transport) as c:
         r = await c.post("/search", json=body)
         r.raise_for_status()

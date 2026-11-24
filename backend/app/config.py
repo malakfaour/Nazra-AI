@@ -40,7 +40,9 @@ class Settings:
     max_frames: int = int(os.getenv("MAX_FRAMES", "3"))  # frames sent to the VLM per question
     # "What's in front of me?" questions use the newest frames from the last NOW_WINDOW_S seconds
     # (no score threshold). Kept frames are sparse when the view does not change, so keep it wide.
-    now_window_s: int = int(os.getenv("NOW_WINDOW_S", "30"))
+    # 60 s: Rana's grabber needs ~12 s per frame (up to ~50 s for text pages) and stamps frames with
+    # the capture time, so a 30 s window often had no stored frame yet
+    now_window_s: int = int(os.getenv("NOW_WINDOW_S", "60"))
     now_frames: int = int(os.getenv("NOW_FRAMES", "2"))
     # MOCK=1: /ask returns canned answers (no GPU needed; what Nour and Rana develop against)
     mock: bool = _flag("MOCK", "1")
