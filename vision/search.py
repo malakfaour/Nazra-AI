@@ -21,16 +21,38 @@ _STOP = {
 }
 
 
+_STOP_AR = {
+    "ما", "ماذا", "هل", "هو", "هي", "هذا", "هذه", "ذلك", "تلك", "في", "من", "على", "عن", "الى", "إلى", "التي",
+    "الذي", "كان", "كانت", "يوجد", "توجد", "لدي", "لي", "انا", "أنا", "اين", "أين", "كيف", "متى", "هناك",
+    "امامي", "أمامي", "الان", "الآن", "مكتوب", "يقول", "تقول", "اقرا", "اقرأ", "قصة", "ترى", "تري", "شيء",
+}
+_AR_MARKS = re.compile("[\u064B-\u065F\u0670\u0640]")      # diacritics and tatweel
+_AR_PREFIX = ("وال", "بال", "كال", "فال", "لل", "ال")
+
+
+def _norm_ar(t: str) -> str:
+    """Make Arabic spellings comparable: drop diacritics, unify alef/ya/ta-marbuta, strip the 'al' prefix."""
+    t = _AR_MARKS.sub("", t)
+    t = re.sub("[أإآٱ]", "ا", t).replace("ى", "ي").replace("ة", "ه")
+    for p in _AR_PREFIX:
+        if t.startswith(p) and len(t) - len(p) >= 3:
+            return t[len(p):]
+    return t
+
+
+_STOP_AR = {_norm_ar(w) for w in _STOP_AR}
+
+
 FUZZY_MIN_LEN = 5      # shorter query words need an exact match on frames with a lot of text
 SHORT_TEXT_WORDS = 8   # a frame with at most this many distinct words counts as short text (sign, label)
 
 
 def _tokens(text: str) -> list[str]:
-    return [t for t in re.findall(r"\w+", text.lower()) if len(t) >= 3]
+    return [_norm_ar(t) for t in re.findall(r"\w+", _AR_MARKS.sub("", text.lower())) if len(t) >= 3]
 
 
 def text_score(query: str, ocr_text: str, objects: list[str]) -> float:
-    q = [t for t in _tokens(query) if t not in _STOP]
+    q = [t for t in _tokens(query) if t not in _STOP and t not in _STOP_AR]
     if not q:
         return 0.0
     have = set(_tokens(ocr_text)) | {t for o in objects for t in _tokens(o)}
@@ -55,14 +77,21 @@ def clip_score(sim: float, low: float | None = None, high: float | None = None) 
     return min(1.0, max(0.0, (sim - low) / (high - low)))
 
 
-def rank(candidates: list[dict], query: str) -> list[dict]:
+def rank(candidates: list[dict], query: str, original: str | None = None) -> list[dict]:
     """Add a 'score' to each candidate (needs 'sim', 'ocr_text', 'objects') and sort best first,
     newest first on ties."""
     a = float(os.getenv("SEARCH_CLIP_STRENGTH", "0.7"))
     b = float(os.getenv("SEARCH_TEXT_STRENGTH", "0.9"))
+    # "original" = the question as spoken (e.g. Arabic). CLIP uses the English query (already ranked into "sim");
+    # the OCR match takes the better of the two. Missing or identical to the query: nothing changes.
+    original = (original or "").strip()
+    use_original = bool(original) and original != query.strip()
     out = []
     for c in candidates:
-        score = 1 - (1 - a * clip_score(c["sim"])) * (1 - b * text_score(query, c["ocr_text"], c["objects"]))
+        ts = text_score(query, c["ocr_text"], c["objects"])
+        if use_original:
+            ts = max(ts, text_score(original, c["ocr_text"], c["objects"]))
+        score = 1 - (1 - a * clip_score(c["sim"])) * (1 - b * ts)
         out.append({**c, "score": round(score, 4)})
     out.sort(key=lambda c: (c["score"], c["captured_at"]), reverse=True)
     return out

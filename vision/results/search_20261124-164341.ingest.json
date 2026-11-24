@@ -1,0 +1,122 @@
+[
+  {
+    "image": "arabic1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.58
+  },
+  {
+    "image": "assembly_exit.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.35
+  },
+  {
+    "image": "blurry_stop.png",
+    "stored": false,
+    "reason": "blurry",
+    "seconds": 0.01
+  },
+  {
+    "image": "bottle1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 15.11
+  },
+  {
+    "image": "chair1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.04
+  },
+  {
+    "image": "dark_door.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.4
+  },
+  {
+    "image": "door1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.86
+  },
+  {
+    "image": "door_closed.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.81
+  },
+  {
+    "image": "exit_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.77
+  },
+  {
+    "image": "highway_signs.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.67
+  },
+  {
+    "image": "honey_jar.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.78
+  },
+  {
+    "image": "private_room.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 4.99
+  },
+  {
+    "image": "restricted_area.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.59
+  },
+  {
+    "image": "stairs_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 5.62
+  },
+  {
+    "image": "stop_sign.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 6.37
+  },
+  {
+    "image": "table1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 7.24
+  },
+  {
+    "image": "test1.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 11.5
+  },
+  {
+    "image": "text_ar.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 38.83
+  },
+  {
+    "image": "text_eng.jpg",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 54.67
+  },
+  {
+    "image": "tomato_bottle.png",
+    "stored": true,
+    "reason": "ok",
+    "seconds": 9.04
+  }
+]

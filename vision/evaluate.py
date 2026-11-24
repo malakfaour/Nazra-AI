@@ -76,7 +76,10 @@ def run_questions(client: httpx.Client, questions: list[dict], frame_to_image: d
     rows = []
     for q in questions:
         t0 = time.perf_counter()
-        r = client.post("/search", json={"text": q["search_text"], "start": start_iso, "k": k})
+        body = {"text": q["search_text"], "start": start_iso, "k": k}
+        if q["question"] != q["search_text"]:
+            body["text_original"] = q["question"]      # like Malak's /ask: the question as spoken
+        r = client.post("/search", json=body)
         r.raise_for_status()
         ms = round((time.perf_counter() - t0) * 1000)
         frames = r.json()["frames"]

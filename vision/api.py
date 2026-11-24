@@ -40,6 +40,9 @@ class SearchRequest(BaseModel):
     k: int = Field(3, ge=1, le=20)
     # Optional extra (Malak's "now" questions): "recent" returns the newest frames instead of ranking.
     order: Literal["score", "recent"] = "score"
+    # Optional: the question as spoken (e.g. Arabic). "text" (English) is used for CLIP, "text_original" is also
+    # matched against the OCR text. Missing or equal to "text": nothing changes.
+    text_original: str | None = None
 
 
 def _parse_time(value: str | None) -> datetime:
@@ -145,7 +148,7 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
             rows = [{**f, "score": 1.0} for f in store.list(start, end, req.k)]
         else:
             cands = store.candidates(analyzer.embed_text(req.text), start, end, n_candidates)
-            rows = rank(cands, req.text)[:req.k]
+            rows = rank(cands, req.text, req.text_original)[:req.k]
         return {"frames": [{"id": f["id"], "timestamp": f["captured_at"].isoformat(), "score": f["score"],
                             "ocr_text": f["ocr_text"], "objects": f["objects"],
                             "image_url": f"/frames/{f['id']}/image"} for f in rows]}
