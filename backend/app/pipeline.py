@@ -1,5 +1,6 @@
 """The real /ask pipeline: audio -> Whisper -> search -> VLM -> safety filter -> answer."""
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -9,6 +10,8 @@ from .config import settings
 from .events import hub
 from .schemas import AskResponse
 from .search import Frame, fetch_image, search_frames
+
+log = logging.getLogger("uvicorn.error")  # shown in the uvicorn terminal
 
 RETRY_NOTE = {
     "banned": (
@@ -62,6 +65,7 @@ def _has_words(text: str) -> bool:
 
 async def _cannot_answer(text: str, lang: str, reason: str, frame_ids: list[int] | None = None) -> AskResponse:
     """A spoken 'sorry, not now' instead of an HTTP 500 the user would never hear."""
+    log.warning("Cannot answer %r: %s", text, reason)  # shows in the uvicorn terminal
     await hub.publish("status", "error", reason=reason[:200])
     return AskResponse(
         transcript=text, language=lang, answer=safety.unavailable(lang),

@@ -119,3 +119,36 @@ def test_pipeline_says_unavailable_when_vlm_down(monkeypatch):
 @pytest.mark.parametrize("lang", ["en", "ar", "fr"])
 def test_unavailable_phrase_passes_own_filter(lang):
     assert safety.problem(safety.unavailable(lang), lang) is None
+
+
+# --- network hiccups (Nov 24: "Where did I see the chair?" failed right after a reboot) ---
+
+
+async def test_network_hiccup_is_retried_once(gemini, monkeypatch):
+    monkeypatch.setattr(vlm.asyncio, "sleep", lambda s: _noop())
+    tries = []
+
+    def flaky(req):
+        tries.append(1)
+        if len(tries) == 1:
+            raise httpx.ConnectError("Network is unreachable")
+        return ok("A chair.")(req)
+
+    gemini(flaky)
+    assert await vlm.ask_vlm("q", [jpeg()]) == "A chair."
+    assert len(tries) == 2
+
+
+async def test_repeated_timeout_names_the_error(gemini, monkeypatch):
+    monkeypatch.setattr(vlm.asyncio, "sleep", lambda s: _noop())
+
+    def timeout(req):
+        raise httpx.ReadTimeout("")  # str() is empty: the old message said nothing
+
+    gemini(timeout)
+    with pytest.raises(vlm.VLMUnavailable, match="ReadTimeout"):
+        await vlm.ask_vlm("q", [jpeg()])
+
+
+async def _noop():
+    return None
