@@ -3,10 +3,12 @@ import shutil
 import subprocess
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from PIL import Image
 
+import grabber
 from grabber import Latest, ffmpeg_cmd, iter_jpegs, run
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
@@ -99,3 +101,15 @@ def test_missing_ffmpeg_binary_ends_cleanly(capsys):
     stats = run("clip.mp4", 1, lambda *a: None, threading.Event(), ffmpeg_bin="no-such-ffmpeg-binary")
     assert stats["sent"] == 0
     assert "FFmpeg not found" in capsys.readouterr().err
+
+
+def test_stale_mailbox_frame_is_not_sent_to_vision(monkeypatch):
+    calls = []
+    class Client:
+        def __init__(self, **kwargs): pass
+        def post(self, *args, **kwargs): calls.append(args)
+    monkeypatch.setattr(grabber.httpx, "Client", Client)
+    counts = {}
+    send = grabber.make_sender("http://localhost:8001", "phone", counts)
+    send(_jpeg("red"), datetime.now(timezone.utc) - timedelta(minutes=2))
+    assert counts == {"stale": 1} and calls == []

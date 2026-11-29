@@ -35,8 +35,9 @@ class NazraActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = darkText ? NazraColors.ink : Colors.white;
-    return Semantics(button: true, label: '$title. $subtitle', child: InkWell(
-      onTap: onTap, borderRadius: BorderRadius.circular(22),
+    return Semantics(button: true, label: '$title. $subtitle', onTap: onTap,
+      child: ExcludeSemantics(child: InkWell(
+      onTap: onTap, borderRadius: BorderRadius.circular(22), focusColor: Colors.white30,
       child: Container(
         constraints: const BoxConstraints(minHeight: 112),
         padding: const EdgeInsets.all(20),
@@ -50,8 +51,25 @@ class NazraActionCard extends StatelessWidget {
           Icon(Icons.chevron_right_rounded, color: foreground, size: 30),
         ]),
       ),
-    ));
+    )));
   }
+}
+
+class NazraPrimaryAction extends StatelessWidget {
+  const NazraPrimaryAction({super.key, required this.title, required this.description,
+    required this.icon, required this.onPressed});
+  final String title;
+  final String description;
+  final IconData icon;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => Semantics(button: true, label: '$title. $description',
+    onTap: onPressed, child: ExcludeSemantics(child: FilledButton.icon(
+      onPressed: onPressed, icon: Icon(icon, size: 29), label: Text(title,
+        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(72),
+        alignment: AlignmentDirectional.centerStart, padding: const EdgeInsets.symmetric(horizontal: 20)),
+    )));
 }
 
 class NazraBottomNav extends StatelessWidget {

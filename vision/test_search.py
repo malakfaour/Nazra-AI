@@ -63,6 +63,9 @@ class _Store:
     def candidates(self, emb, start, end, limit):
         return [r for r in self.rows if (not start or r["captured_at"] >= start) and (not end or r["captured_at"] <= end)]
 
+    def recent_candidates(self, emb, start, end, limit):
+        return sorted(self.candidates(emb, start, end, limit), key=lambda r: r["captured_at"], reverse=True)[:limit]
+
     def list(self, start, end, limit):
         rows = sorted(self.candidates(None, start, end, limit), key=lambda r: r["captured_at"], reverse=True)
         return rows[:limit]
@@ -97,6 +100,38 @@ def test_blank_text_or_recent_order_returns_newest_frames(tmp_path):
 
 def test_search_validates_k(tmp_path):
     assert _client(tmp_path).post("/search", json={"text": "x", "k": 0}).status_code == 422
+
+
+def test_relevant_recent_prioritizes_newer_verified_candidates(tmp_path):
+    store = _Store()
+    store.rows = [
+        {"id": 1, "captured_at": _t(9), "ocr_text": "", "objects": ["laptop"], "sim": 0.40},
+        {"id": 2, "captured_at": _t(10), "ocr_text": "", "objects": ["laptop"], "sim": 0.24},
+        {"id": 3, "captured_at": _t(11), "ocr_text": "", "objects": ["bed"], "sim": 0.10},
+    ]
+    client = TestClient(api.create_app(_Analyzer(), store, tmp_path))
+    frames = client.post("/search", json={"text": "laptop", "order": "relevant_recent", "k": 3}).json()["frames"]
+    assert [f["id"] for f in frames] == [2, 1]
+
+
+def test_relevant_recent_retains_unlabelled_visual_candidate_for_verification(tmp_path):
+    store = _Store()
+    store.rows = [
+        {"id": 4, "captured_at": _t(11), "ocr_text": "", "objects": [], "sim": 0.23},
+    ]
+    client = TestClient(api.create_app(_Analyzer(), store, tmp_path))
+    frames = client.post("/search", json={"text": "laptop", "order": "relevant_recent"}).json()["frames"]
+    assert [frame["id"] for frame in frames] == [4]
+
+
+def test_database_row_keeps_capture_and_save_times_separate():
+    from store import _row
+
+    captured = _t(10)
+    saved = _t(11)
+    row = _row((7, captured, "frame.jpg", "thumb.jpg", "", ["laptop"], saved))
+    assert row["captured_at"] == captured
+    assert row["ingested_at"] == saved
 
 
 PAGE = ("After birth young mammals need their parents to take care of them Birds take care of their young "

@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 _STOP = {
     "the", "and", "for", "are", "was", "were", "what", "where", "which", "who", "whom", "when", "how",
     "this", "that", "there", "with", "from", "into", "onto", "about", "just", "did", "does", "can", "you",
+    "last", "ago", "today", "yesterday", "find", "located", "location", "please",
     "your", "front", "saw", "see", "seen", "written", "say", "says", "said", "have", "has", "had", "any",
 }
 

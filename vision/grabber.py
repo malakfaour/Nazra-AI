@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -129,8 +130,15 @@ def run(source: str, interval_s: float, send, stop: threading.Event, reconnect_s
 
 def make_sender(api: str, device_id: str, counts: dict):
     client = httpx.Client(base_url=api, timeout=180)  # CPU OCR can take a while
+    max_age_s = float(os.getenv("FRAME_SEND_MAX_AGE_S", "30"))
 
     def send(jpeg: bytes, captured_at: datetime) -> None:
+        age_s = (datetime.now(timezone.utc) - captured_at).total_seconds()
+        if age_s > max_age_s:
+            counts["stale"] = counts.get("stale", 0) + 1
+            print(f"NAZRA_MEMORY_INGEST status=stale age_s={age_s:.1f}", file=sys.stderr)
+            return
+        started = time.perf_counter()
         try:
             r = client.post("/ingest/frame", files={"image": ("frame.jpg", jpeg, "image/jpeg")},
                             data={"timestamp": captured_at.isoformat(), "device_id": device_id})
@@ -138,12 +146,11 @@ def make_sender(api: str, device_id: str, counts: dict):
             body = r.json()
         except (httpx.HTTPError, ValueError) as e:
             counts["errors"] = counts.get("errors", 0) + 1
-            print(f"{captured_at:%H:%M:%S} API error: {e}", file=sys.stderr)
+            print(f"NAZRA_MEMORY_INGEST status=api_error age_s={age_s:.1f} duration_s={time.perf_counter()-started:.2f} reason={type(e).__name__}", file=sys.stderr)
             return
         key = "stored" if body["stored"] else body["reason"]
         counts[key] = counts.get(key, 0) + 1
-        detail = f"id={body['frame_id']} text={body['ocr_text'][:40]!r} objects={body['objects']}" if body["stored"] else ""
-        print(f"{captured_at:%H:%M:%S} {key} {detail}")
+        print(f"NAZRA_MEMORY_INGEST status={key} id={body['frame_id']} age_s={age_s:.1f} duration_s={time.perf_counter()-started:.2f}")
 
     return send
 

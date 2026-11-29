@@ -28,12 +28,12 @@ def _get_model():
 
 def transcribe(path: str, language: str | None = None) -> tuple[str, str, float]:
     """Return (text, detected_language, probability). language=None means auto-detect."""
-    segments, info = _get_model().transcribe(path, language=language, beam_size=5, vad_filter=True)
+    segments, info = _get_model().transcribe(path, language=language, beam_size=1, vad_filter=True)
     text = " ".join(s.text.strip() for s in segments).strip()
     return text, info.language, info.language_probability
 
 
 def translate_to_english(path: str) -> str:
     """Whisper's built-in translate task: any spoken language -> English text (for CLIP search)."""
-    segments, _ = _get_model().transcribe(path, task="translate", beam_size=5, vad_filter=True)
+    segments, _ = _get_model().transcribe(path, task="translate", beam_size=1, vad_filter=True)
     return " ".join(s.text.strip() for s in segments).strip()

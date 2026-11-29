@@ -44,6 +44,13 @@ pip install -r requirements.txt                          # large: PyTorch comes 
 
 The first run downloads the OCR and CLIP models (about 0.7 GB, cached afterwards).
 
+From the repository root, `./scripts/start.ps1` starts MediaMTX, PostgreSQL, the Vision API,
+the frame grabber, and the backend together. The grabber waits for a phone WHIP stream; it
+does not activate the camera. Use `./scripts/memory-status.ps1` to check the development
+pipeline without displaying saved images or OCR text. Live Description separately sends
+frames to the backend for immediate answers. Its answers do not by themselves indicate
+that Visual Memory is recording; saving requires the WHIP stream and the grabber.
+
 ## Run
 
 From `/vision` with the venv active:
@@ -67,7 +74,7 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /ingest/frame` | multipart: `image`, `timestamp` (ISO, optional), `device_id` (default `phone`) | `{stored, reason, frame_id, ocr_text, objects}`. `reason` is `ok`, `blurry`, `duplicate` or `busy`; `frame_id` is `null` when not stored |
 | `POST /search` | `{text, start, end, k, order, text_original}` (`start`, `end`, `order`, `text_original` optional) | `{frames: [{id, timestamp, score, ocr_text, objects, image_url}]}`, best first |
 | `GET /frames/{id}/image` | `?thumb=1` for the thumbnail | the JPEG (404 if deleted by the retention job) |
-| `GET /frames` | `start`, `end`, `limit` (default 50) | newest first, for the dashboard timeline |
+| `GET /frames` | `start`, `end`, `limit` (default 50) | newest captured first, including `saved_at`, for the dashboard timeline |
 | `GET /health` | | `{"status": "ok"}` |
 
 `text_original` is the question as spoken (e.g. Arabic): `text` (English) is used for CLIP, and both are matched against
@@ -80,8 +87,9 @@ what is in front of the user right now).
 
 - **Capture.** `grabber.py` asks FFmpeg for about one frame per second. Only the newest frame is kept while the API is
   busy, so a slow CPU skips frames instead of building a queue. If the stream is not up yet it retries every 3 s.
-- **Filter.** A frame is dropped if it is blurry (sharpness below `FRAME_MIN_SHARPNESS`) or looks like one of the last
-  frames kept from the same device (`FRAME_DUP_DISTANCE`). Dropped frames cost almost nothing: no OCR, no CLIP.
+- **Filter.** A frame is dropped if it is blurry (sharpness below `FRAME_MIN_SHARPNESS`) or resembles the immediately
+  preceding saved frame within `FRAME_DUP_MAX_AGE_S` (20 seconds). Revisiting an earlier scene is retained, and an
+  unchanged scene is saved periodically. Failed database inserts do not advance the duplicate filter.
 - **OCR.** Small images are enlarged to at least 640 px first. English comes from an English-only reader and Arabic from
   an Arabic+English reader; English results lying on an Arabic line, and low-confidence ones, are dropped (the English
   reader reads Arabic as Latin junk, and the mixed reader confuses Latin letters with Arabic look-alikes).
@@ -105,7 +113,9 @@ what is in front of the user right now).
 | `FRAME_STORAGE_DIR` | `./data/frames` | where JPEGs go (relative to the repo root) |
 | `FRAME_RETENTION_HOURS` / `RETENTION_INTERVAL_S` | 4 / 300 | retention limit / how often the job runs |
 | `FRAME_MIN_SHARPNESS` | 60 | frames below this are `blurry` |
-| `FRAME_DUP_DISTANCE` / `FRAME_DUP_MEMORY` | 6 / 30 | duplicate sensitivity / how many recent frames to compare |
+| `FRAME_DUP_DISTANCE` / `FRAME_DUP_MAX_AGE_S` | 6 / 20 | duplicate sensitivity / maximum seconds to suppress an unchanged scene |
+| `FRAME_SEND_MAX_AGE_S` | 30 | discard queued frames older than this before upload |
+| `MEMORY_RELEVANCE_MIN_SCORE` | 0.25 | candidate threshold before Gemini verifies newest object sightings |
 | `LABEL_MIN_PROB` | 0.6 | minimum CLIP confidence to store an object label |
 | `SEARCH_CLIP_LOW` / `SEARCH_CLIP_HIGH` | 0.15 / 0.33 | CLIP similarity range mapped to 0..1 |
 | `SEARCH_CLIP_STRENGTH` / `SEARCH_TEXT_STRENGTH` | 0.7 / 0.9 | maximum score from the visual / text evidence |

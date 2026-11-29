@@ -305,7 +305,7 @@ def test_search_down_gives_spoken_unavailable_not_500(real_mode, monkeypatch):
     monkeypatch.setattr(pipeline, "search_frames", down)
     r = post_ask("en")
     assert r.status_code == 200
-    assert r.json()["answer"] == safety.unavailable("en") and r.json()["confidence"] == 0.0
+    assert r.json()["answer"] == safety.memory_unavailable("en") and r.json()["confidence"] == 0.0
 
 
 def test_frame_image_download_failure_gives_spoken_unavailable(real_mode, monkeypatch):
