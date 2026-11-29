@@ -7,12 +7,12 @@ import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 
-_COLS = "id, captured_at, image_path, thumb_path, ocr_text, objects"
+_COLS = "id, captured_at, image_path, thumb_path, ocr_text, objects, ingested_at"
 
 
 def _row(r) -> dict:
     return {"id": r[0], "captured_at": r[1], "image_path": r[2], "thumb_path": r[3],
-            "ocr_text": r[4], "objects": list(r[5])}
+            "ocr_text": r[4], "objects": list(r[5]), "ingested_at": r[6]}
 
 
 class PgStore:
@@ -58,7 +58,20 @@ class PgStore:
                 "ORDER BY embedding <=> %s LIMIT %s",
                 (query_emb, start, start, end, end, query_emb, limit),
             ).fetchall()
-        return [{**_row(r), "sim": float(r[6])} for r in rows]
+        return [{**_row(r), "sim": float(r[7])} for r in rows]
+
+    def recent_candidates(self, query_emb: np.ndarray, start: datetime | None, end: datetime | None,
+                          limit: int) -> list[dict]:
+        """Score recent rows as well as semantic nearest neighbours, before ranking."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT {_COLS}, 1 - (embedding <=> %s) FROM frames "
+                "WHERE (%s::timestamptz IS NULL OR captured_at >= %s) "
+                "AND (%s::timestamptz IS NULL OR captured_at <= %s) "
+                "ORDER BY captured_at DESC LIMIT %s",
+                (query_emb, start, start, end, end, limit),
+            ).fetchall()
+        return [{**_row(r), "sim": float(r[7])} for r in rows]
 
     def delete_older_than(self, cutoff: datetime) -> list[tuple[str, str | None]]:
         """Delete frames stored before `cutoff`; return their (image_path, thumb_path) so files can go too."""

@@ -1,12 +1,13 @@
 """Client for Rana's POST /search (vision/README.md, port 8001).
 
 Request : {"text": str (English), "start": iso|null, "end": iso|null, "k": int,
-           "order": "score" | "recent", "text_original": str (optional)}
+           "order": "score" | "recent" | "relevant_recent", "text_original": str (optional)}
           text_original = the question as spoken (e.g. Arabic): Rana matches it against the OCR text
           too and keeps the better score, so an Arabic question can find an Arabic sign. CLIP uses "text".
 Response: {"frames": [{"id": int, "timestamp": iso, "score": float 0-1,
-                       "ocr_text": str, "objects": [str], "image_url": str}]}, best first.
+                       "ocr_text": str, "objects": [str], "image_url": str}]}, ordered by request.
           order="recent" returns the newest k frames in [start, end] with score 1.0.
+          order="relevant_recent" returns relevant candidates newest first for visual verification.
 Image bytes: GET {SEARCH_URL}{image_url}  (e.g. /frames/42/image)
 """
 from datetime import datetime, timezone

@@ -44,6 +44,10 @@ class Settings:
     # the capture time, so a 30 s window often had no stored frame yet
     now_window_s: int = int(os.getenv("NOW_WINDOW_S", "60"))
     now_frames: int = int(os.getenv("NOW_FRAMES", "2"))
+    capture_max_bytes: int = int(os.getenv("CAPTURE_MAX_BYTES", "10000000"))
+    live_interval_s: float = float(os.getenv("LIVE_INTERVAL_S", "5"))
+    live_fresh_s: int = int(os.getenv("LIVE_FRESH_S", "60"))
+    live_change_threshold: float = float(os.getenv("LIVE_CHANGE_THRESHOLD", "0.06"))
     # MOCK=1: /ask returns canned answers (no GPU needed; what Nour and Rana develop against)
     mock: bool = _flag("MOCK", "1")
     # MOCK_SEARCH=1: use images from TEST_IMAGES_DIR instead of calling Rana's /search

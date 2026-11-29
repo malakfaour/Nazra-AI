@@ -290,6 +290,22 @@ Backend modules (`backend/app/`): `stt.py` (faster-whisper), `search.py` (client
 
 **Two kinds of question.** `routing.py` sends questions about the present ("What's in front of me?", "ماذا يوجد أمامي؟", "Qu'y a-t-il devant moi ?") to the newest `NOW_FRAMES` frames from the last `NOW_WINDOW_S` seconds, using `/search` with `order: "recent"` and `start` set. There is no score threshold here, because CLIP similarity to such a question is meaningless. This includes "What can you see?", "Can you see a chair?", "Is there…?" and "Que vois-tu ?". If no frame is recent, the camera is not sending, and the answer says so: "I can't see anything right now. Please check that the camera is on." Before searching, chatter sentences ("Hello, how are you?", "blah blah") and repeated sentences are dropped from the search text (`routing.search_query`), because they pull the CLIP score down. Memory questions ("the door I just passed", any past-tense cue) and questions with no cue use hybrid search and `SEARCH_MIN_SCORE`.
 
+**Visual Memory runtime.** Run `./scripts/start.ps1` from the repository root to start MediaMTX,
+PostgreSQL, the Vision API, the frame grabber, and the backend. `./scripts/memory-status.ps1`
+checks their local status and reports the latest saved observation without printing its
+content. The phone must actively publish its authorized WHIP camera stream. Live Description
+also sends individual frames directly to the backend for immediate speech; that path does not
+save Visual Memory. Capture & Answer analyzes its captured photo without adding it to memory.
+
+For "one minute ago", the backend searches around the query time minus 60 seconds with a
+45-second tolerance on each side. Longer explicit durations use a tolerance of 5% of the
+duration, bounded to 45–120 seconds. The returned frames are ordered by distance from the
+requested time. "Earlier today" and "yesterday" use Lebanon calendar boundaries converted
+to UTC. Object last-seen questions combine recent and semantic candidates, then verify the
+newest plausible images with Gemini before answering in the past tense. The default four-hour
+retention means yesterday normally has no saved images; the answer says so rather than
+inventing a scene. These queries require the Vision API and PostgreSQL to be reachable.
+
 **Cannot reach the vision model or Rana's search** (no internet, bad key, rate limit, her laptop or Tailscale down): the answer is "Sorry, I can't answer right now. Please try again in a moment." (EN/AR/FR) and `WS /events` sends stage `error`, so the user always hears something instead of the app getting an HTTP 500. One automatic retry on Gemini HTTP 429/500/503.
 
 **Silent recording** (button pressed, nothing said): the answer is "I didn't hear a question. Please try again." and nothing is searched. Without this, a blank question would reach `/search`, which treats blank text as "newest frames", and the assistant would describe the last view unasked.

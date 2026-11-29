@@ -3,6 +3,7 @@ from datetime import datetime
 
 import cv2
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -121,7 +122,7 @@ def test_missing_frame_is_404_and_list_filters_by_time(tmp_path):
     assert c.get("/health").json() == {"status": "ok"}
 
 
-def test_cors_lets_the_dashboard_read_frames():
+def test_cors_lets_the_dashboard_read_frames(tmp_path):
     from fastapi.testclient import TestClient
     import api
 
@@ -129,6 +130,57 @@ def test_cors_lets_the_dashboard_read_frames():
         def list(self, *a):
             return []
 
-    client = TestClient(api.create_app(object(), _S(), "/tmp/nazra-cors"))
+    client = TestClient(api.create_app(object(), _S(), tmp_path / "nazra-cors"))
     r = client.get("/frames", headers={"Origin": "http://localhost:3000"})
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == "*"
+
+
+def test_failed_database_insert_does_not_suppress_retry(tmp_path):
+    class FlakyStore(FakeStore):
+        fail = True
+        def insert(self, *args):
+            if self.fail:
+                self.fail = False
+                raise RuntimeError("database unavailable")
+            return super().insert(*args)
+
+    store = FlakyStore()
+    client = TestClient(api.create_app(FakeAnalyzer(), store, tmp_path))
+    data = _jpeg(_scene("LAPTOP", 7))
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        _post(client, data)
+    assert _post(client, data).json()["stored"] is True
+    assert len(store.rows) == 1
+
+
+def test_out_of_order_capture_times_are_listed_by_capture_not_arrival(tmp_path):
+    client, _ = _client(tmp_path)
+    assert _post(client, _jpeg(_scene("BED", 1)), ts="2026-11-06T12:00:00Z").json()["stored"]
+    assert _post(client, _jpeg(_scene("LAPTOP", 2)), ts="2026-11-06T11:59:00Z").json()["stored"]
+    assert [f["id"] for f in client.get("/frames").json()["frames"]] == [1, 2]
+
+
+def test_stored_observation_is_searchable_immediately(tmp_path):
+    class SearchableAnalyzer(FakeAnalyzer):
+        def embed_text(self, text):
+            return np.zeros(512, np.float32)
+
+    class SearchableStore(FakeStore):
+        def candidates(self, embedding, start, end, limit):
+            return self.recent_candidates(embedding, start, end, limit)
+
+        def recent_candidates(self, embedding, start, end, limit):
+            return [
+                {**row, "sim": 0.2}
+                for row in self.list(start, end, limit)
+            ]
+
+    client = TestClient(api.create_app(SearchableAnalyzer(), SearchableStore(), tmp_path))
+    captured = "2026-11-06T16:00:00Z"
+    stored = _post(client, _jpeg(_scene("DOOR", 4)), ts=captured).json()
+    found = client.post("/search", json={"text": "door", "order": "relevant_recent",
+                                          "start": "2026-11-06T15:59:00Z",
+                                          "end": "2026-11-06T16:01:00Z"}).json()["frames"]
+    assert stored["stored"] is True
+    assert [frame["id"] for frame in found] == [stored["frame_id"]]
+    assert found[0]["timestamp"] == "2026-11-06T16:00:00+00:00"

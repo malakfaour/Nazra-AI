@@ -64,6 +64,23 @@ _NO_LIVE_VIEW = {
     "fr": "Je ne vois rien pour le moment. Vérifiez que la caméra est allumée.",
 }
 
+_NO_SAVED_OBSERVATION = {
+    "en": "I don't have a saved observation from around that time.",
+    "ar": "ما عندي مشهد محفوظ من حوالي هداك الوقت.",
+}
+_MEMORY_UNAVAILABLE = {
+    "en": "I can't reach visual memory right now. Please check the memory service.",
+    "ar": "ما عم بقدر أوصل للذاكرة البصرية هلأ. تأكد من خدمة الذاكرة.",
+}
+
+
+def no_saved_observation(lang: str) -> str:
+    return _NO_SAVED_OBSERVATION.get(lang, _NO_SAVED_OBSERVATION["en"])
+
+
+def memory_unavailable(lang: str) -> str:
+    return _MEMORY_UNAVAILABLE.get(lang, _MEMORY_UNAVAILABLE["en"])
+
 
 def no_live_view(lang: str) -> str:
     """Spoken for a question about NOW when no frame arrived in the last NOW_WINDOW_S seconds."""

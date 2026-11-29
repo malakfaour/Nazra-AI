@@ -59,3 +59,20 @@ def test_memory_is_bounded():
     for seed in range(5):
         f.check(_pil(_scene("A", seed)))
     assert len(f._recent) <= 2
+
+
+def test_revisited_scene_is_saved_even_when_earlier_hash_is_in_memory():
+    f = FrameFilter(min_sharpness=0, dup_distance=6, memory=30)
+    laptop = _pil(_scene("LAPTOP", 1))
+    bed = _pil(_scene("BED", 2))
+    assert f.check(laptop, now=0).keep
+    assert f.check(bed, now=2).keep
+    assert f.check(laptop, now=4).keep
+
+
+def test_static_scene_is_saved_again_after_heartbeat_interval():
+    f = FrameFilter(min_sharpness=0, dup_distance=6, max_duplicate_age_s=20)
+    scene = _pil(_scene("LAPTOP", 1))
+    assert f.check(scene, now=0).keep
+    assert f.check(scene, now=10).reason == "duplicate"
+    assert f.check(scene, now=21).keep

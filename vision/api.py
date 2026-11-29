@@ -10,8 +10,10 @@ GET  /frames                recent frames for the dashboard timeline
 GET  /health
 """
 import io
+import logging
 import os
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -31,6 +33,7 @@ from retention import start_background
 from search import rank
 
 ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("uvicorn.error")
 
 
 class SearchRequest(BaseModel):
@@ -39,7 +42,7 @@ class SearchRequest(BaseModel):
     end: str | None = None
     k: int = Field(3, ge=1, le=20)
     # Optional extra (Malak's "now" questions): "recent" returns the newest frames instead of ranking.
-    order: Literal["score", "recent"] = "score"
+    order: Literal["score", "recent", "relevant_recent"] = "score"
     # Optional: the question as spoken (e.g. Arabic). "text" (English) is used for CLIP, "text_original" is also
     # matched against the OCR text. Missing or equal to "text": nothing changes.
     text_original: str | None = None
@@ -57,6 +60,7 @@ def _parse_time(value: str | None) -> datetime:
 
 def _frame_json(f: dict) -> dict:
     return {"id": f["id"], "timestamp": f["captured_at"].isoformat(), "ocr_text": f["ocr_text"],
+            "saved_at": f["ingested_at"].isoformat() if f.get("ingested_at") else None,
             "objects": f["objects"], "image_url": f"/frames/{f['id']}/image",
             "thumb_url": f"/frames/{f['id']}/image?thumb=1"}
 
@@ -100,7 +104,9 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
     @app.post("/ingest/frame")
     def ingest_frame(image: UploadFile = File(...), timestamp: str | None = Form(None),
                      device_id: str = Form("phone")):
+        started = time.perf_counter()
         captured_at = _parse_time(timestamp)
+        age_s = (datetime.now(timezone.utc) - captured_at.astimezone(timezone.utc)).total_seconds()
         try:
             img = ImageOps.exif_transpose(Image.open(io.BytesIO(image.file.read()))).convert("RGB")
         except (UnidentifiedImageError, OSError):
@@ -108,24 +114,41 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
         img.thumbnail((max_side, max_side))
 
         if not busy.acquire(blocking=False):
+            log.info("NAZRA_MEMORY_INGEST status=busy age_s=%.1f total_s=%.2f", age_s, time.perf_counter() - started)
             return {"stored": False, "reason": "busy", "frame_id": None, "ocr_text": "", "objects": []}
         try:
-            decision = filters.setdefault(device_id, FrameFilter()).check(img)
+            frame_filter = filters.setdefault(device_id, FrameFilter())
+            decision = frame_filter.check(img, remember=False)
             if not decision.keep:
+                log.info("NAZRA_MEMORY_INGEST status=%s age_s=%.1f total_s=%.2f",
+                         decision.reason, age_s, time.perf_counter() - started)
                 return {"stored": False, "reason": decision.reason, "frame_id": None,
                         "ocr_text": "", "objects": []}
 
             name = f"{captured_at.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
             path, thumb_path = storage / f"{name}.jpg", storage / f"{name}_thumb.jpg"
-            img.save(path, "JPEG", quality=85)
-            thumb = img.copy()
-            thumb.thumbnail((240, 240))
-            thumb.save(thumb_path, "JPEG", quality=80)
+            try:
+                img.save(path, "JPEG", quality=85)
+                thumb = img.copy()
+                thumb.thumbnail((240, 240))
+                thumb.save(thumb_path, "JPEG", quality=80)
+                saved_at = time.perf_counter()
 
-            ocr_text = analyzer.ocr(img)
-            embedding, objects = analyzer.embed_and_label(img)
-            frame_id = store.insert(device_id, captured_at, str(path), str(thumb_path),
-                                    decision.sharpness, ocr_text, objects, embedding)
+                ocr_text = analyzer.ocr(img)
+                embedding, objects = analyzer.embed_and_label(img)
+                analyzed_at = time.perf_counter()
+                frame_id = store.insert(device_id, captured_at, str(path), str(thumb_path),
+                                        decision.sharpness, ocr_text, objects, embedding)
+            except Exception:
+                path.unlink(missing_ok=True)
+                thumb_path.unlink(missing_ok=True)
+                log.exception("NAZRA_MEMORY_INGEST status=failed age_s=%.1f total_s=%.2f",
+                              age_s, time.perf_counter() - started)
+                raise
+            frame_filter.remember(img)
+            log.info("NAZRA_MEMORY_INGEST status=stored id=%d age_s=%.1f save_s=%.2f analyze_s=%.2f db_s=%.2f total_s=%.2f",
+                     frame_id, age_s, saved_at - started, analyzed_at - saved_at,
+                     time.perf_counter() - analyzed_at, time.perf_counter() - started)
             return {"stored": True, "reason": "ok", "frame_id": frame_id,
                     "ocr_text": ocr_text, "objects": objects}
         finally:
@@ -146,6 +169,18 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
         if req.order == "recent" or not req.text.strip():
             # "what is in front of me now": newest frames, no meaningful score
             rows = [{**f, "score": 1.0} for f in store.list(start, end, req.k)]
+        elif req.order == "relevant_recent":
+            query_emb = analyzer.embed_text(req.text)
+            semantic = store.candidates(query_emb, start, end, n_candidates)
+            recent = store.recent_candidates(query_emb, start, end, n_candidates)
+            by_id = {f["id"]: f for f in semantic + recent}
+            # Keep recall broad here: the visual verifier decides whether an object
+            # is actually present, and CLIP may find an unlabelled laptop below 0.45.
+            min_score = float(os.getenv("MEMORY_RELEVANCE_MIN_SCORE", "0.25"))
+            rows = [f for f in rank(list(by_id.values()), req.text, req.text_original)
+                    if f["score"] >= min_score]
+            rows.sort(key=lambda f: (f["captured_at"], f["id"]), reverse=True)
+            rows = rows[:req.k]
         else:
             cands = store.candidates(analyzer.embed_text(req.text), start, end, n_candidates)
             rows = rank(cands, req.text, req.text_original)[:req.k]

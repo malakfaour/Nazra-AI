@@ -14,7 +14,7 @@ webrtcAddress: :8889
 webrtcLocalUDPAddress: :8189
 # IMPORTANT: put the address the PHONE uses to reach this PC (Tailscale IP or hotspot/LAN IP), e.g.
 # webrtcAdditionalHosts: [100.101.102.103]
-webrtcAdditionalHosts: [100.108.222.89]
+webrtcAdditionalHosts: [192.168.1.228]
 
 hls: yes
 hlsAddress: :8888

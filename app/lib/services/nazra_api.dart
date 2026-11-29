@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 class AskResult {
@@ -33,38 +35,136 @@ class HealthResult {
   final bool mock;
 }
 
+class LiveResult {
+  const LiveResult({required this.status, required this.language, this.sessionId, this.answer});
+  final String status;
+  final String language;
+  final String? sessionId;
+  final String? answer;
+  factory LiveResult.fromJson(Map<String, dynamic> json) => LiveResult(
+    status: json['status'] as String, language: json['language'] as String,
+    sessionId: json['session_id'] as String?, answer: json['answer'] as String?,
+  );
+}
+
 class NazraApi {
-  NazraApi(String baseUrl, {Dio? dio}) : _dio = dio ?? Dio(), baseUrl = baseUrl.replaceAll(RegExp(r'/$'), '');
+  NazraApi(String baseUrl, {Dio? dio}) : _dio = dio ?? Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 8),
+    sendTimeout: const Duration(seconds: 30),
+    receiveTimeout: const Duration(seconds: 75),
+  )), baseUrl = baseUrl.replaceAll(RegExp(r'/$'), '');
   final Dio _dio;
   final String baseUrl;
 
-  Options get _options => Options(sendTimeout: const Duration(seconds: 30), receiveTimeout: const Duration(seconds: 60));
-
   Future<HealthResult> health() async {
-    final response = await _dio.get<Map<String, dynamic>>('$baseUrl/health', options: _options);
-    return HealthResult(mock: response.data!['mock'] as bool);
+    for (var attempt = 0; ; attempt++) {
+      try {
+        final response = await _dio.get<Map<String, dynamic>>('$baseUrl/health');
+        return HealthResult(mock: response.data!['mock'] as bool);
+      } on DioException catch (error) {
+        if (attempt >= 2 || !isTemporaryConnectionError(error)) rethrow;
+        await Future<void>.delayed(retryDelay(attempt));
+      }
+    }
   }
 
-  Future<AskResult> ask(String audioPath, String language) async {
+  Future<AskResult> ask(String audioPath, String language, {CancelToken? cancelToken}) async {
+    final token = cancelToken ?? CancelToken();
+    final timer = Timer(const Duration(seconds: 90), () => token.cancel('Question request timed out.'));
+    try {
     final body = FormData.fromMap({
       'audio': await MultipartFile.fromFile(audioPath, filename: 'question.wav', contentType: DioMediaType('audio', 'wav')),
       'language': language,
     });
-    final response = await _dio.post<Map<String, dynamic>>('$baseUrl/ask', data: body, options: _options);
+    final response = await _dio.post<Map<String, dynamic>>('$baseUrl/ask', data: body, cancelToken: token);
     return AskResult.fromJson(response.data!);
+    } finally {
+      timer.cancel();
+    }
   }
 
   Future<List<QaItem>> history() async {
-    final response = await _dio.get<List<dynamic>>('$baseUrl/qa-history', options: _options);
+    final response = await _dio.get<List<dynamic>>('$baseUrl/qa-history');
     return response.data!.map((item) => QaItem.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
+  Future<AskResult> analyzeCapture(Uint8List image, String language, {String? questionAudioPath,
+      String task = 'describe', CancelToken? cancelToken}) async {
+    final fields = <String, dynamic>{
+      'image': MultipartFile.fromBytes(image, filename: 'capture.png', contentType: DioMediaType('image', 'png')),
+      'language': language,
+      'task': task,
+      if (questionAudioPath != null) 'question_audio': await MultipartFile.fromFile(
+        questionAudioPath, filename: 'question.wav', contentType: DioMediaType('audio', 'wav')),
+    };
+    final body = FormData.fromMap(fields);
+    final response = await _dio.post<Map<String, dynamic>>('$baseUrl/capture/analyze', data: body, cancelToken: cancelToken);
+    return AskResult.fromJson(response.data!);
+  }
+
+  Future<LiveResult> startLive(String language) async => LiveResult.fromJson(
+    (await _dio.post<Map<String, dynamic>>('$baseUrl/live/start', data: FormData.fromMap({'language': language}))).data!);
+  Future<LiveResult> nextLive(String id) async => LiveResult.fromJson(
+    (await _dio.get<Map<String, dynamic>>('$baseUrl/live/$id/next')).data!);
+  Future<LiveResult> describeLiveFrame(String id, Uint8List image) async => LiveResult.fromJson(
+    (await _dio.post<Map<String, dynamic>>('$baseUrl/live/$id/frame',
+      data: FormData.fromMap({'image': MultipartFile.fromBytes(image,
+        filename: 'live.png', contentType: DioMediaType('image', 'png'))}))).data!);
+  Future<LiveResult> pauseLive(String id) async => LiveResult.fromJson(
+    (await _dio.post<Map<String, dynamic>>('$baseUrl/live/$id/pause')).data!);
+  Future<LiveResult> resumeLive(String id) async => LiveResult.fromJson(
+    (await _dio.post<Map<String, dynamic>>('$baseUrl/live/$id/resume')).data!);
+  Future<void> stopLive(String id) async { await _dio.delete<void>('$baseUrl/live/$id'); }
+
+  Future<String> transcribe(String audioPath, String language) async {
+    final body = FormData.fromMap({
+      'audio': await MultipartFile.fromFile(audioPath, filename: 'command.wav',
+        contentType: DioMediaType('audio', 'wav')),
+      'language': language,
+    });
+    final response = await _dio.post<Map<String, dynamic>>('$baseUrl/transcribe', data: body);
+    return response.data!['text'] as String;
   }
 }
 
-String readableError(Object error) {
+bool isTemporaryConnectionError(DioException error) =>
+    error.type == DioExceptionType.connectionError ||
+    error.type == DioExceptionType.connectionTimeout ||
+    error.type == DioExceptionType.receiveTimeout ||
+    error.response?.statusCode == 502 || error.response?.statusCode == 503;
+
+Duration retryDelay(int attempt) => Duration(seconds: 1 << attempt.clamp(0, 4).toInt());
+
+String readableError(Object error, [String language = 'en']) {
+  if (language == 'ar' && error.toString().contains('Microphone permission')) {
+    return 'إذن الميكروفون مطلوب. فعّله من إعدادات أندرويد.';
+  }
   if (error is DioException) {
     final status = error.response?.statusCode;
-    if (status != null) return 'Server returned HTTP $status.';
-    return 'Could not reach the server. Check the address and network.';
+    if (language == 'ar') {
+      if (error.type == DioExceptionType.cancel) return 'أُلغي الطلب. حاول مجددًا.';
+      if (status != null) return 'أعاد الخادم خطأ $status. حاول مجددًا.';
+      if (error.type == DioExceptionType.connectionTimeout || error.type == DioExceptionType.sendTimeout ||
+          error.type == DioExceptionType.receiveTimeout) {
+        return 'الخادم لا يستجيب. تحقّق من العنوان والاتصال.';
+      }
+      return 'تعذّر الاتصال بالخادم. تحقّق من عنوان الكمبيوتر وشبكة Wi-Fi.';
+    }
+    if (error.type == DioExceptionType.cancel && error.message?.contains('timed out') == true) {
+      return 'The question took too long. Check the server and try again.';
+    }
+    if (error.type == DioExceptionType.connectionTimeout || error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.receiveTimeout) {
+      return 'The server did not respond in time. Check its address and network.';
+    }
+    if (error.type == DioExceptionType.cancel) return 'Request cancelled.';
+    if (status != null) return 'Server returned HTTP $status. Please try again.';
+    return 'Could not reach the server. Use its computer LAN IP in Settings and check Wi-Fi.';
+  }
+  if (language == 'ar') {
+    final message = error.toString();
+    if (message.contains('إذن')) return message.replaceFirst('Bad state: ', '');
+    return 'تعذّر إكمال العملية. حاول مجددًا.';
   }
   return error.toString();
 }
