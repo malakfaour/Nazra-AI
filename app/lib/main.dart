@@ -178,9 +178,9 @@ const labels = <String, Map<String, String>>{
   'recordingStopped': {'en':'Recording stopped.','ar':'توقف التسجيل.'},
   'liveStarted': {'en':'Live description started.','ar':'بدأ الوصف المباشر.'},
   'livePaused': {'en':'Live description paused.','ar':'توقف الوصف المباشر مؤقتًا.'},
-  'connectionLost': {'en':'Connection lost. Trying to reconnect.','ar':'انقطع الاتصال. عم جرّب اتصل من جديد.'},
-  'connectedReady': {'en':'Connected. Nazra-AI is ready.','ar':'رجع الاتصال. نظرة جاهزة.'},
-  'cameraUnavailable': {'en':'Camera stream unavailable. Please check the connection.','ar':'بث الكاميرا مش متاح. تأكد من الاتصال.'},
+  'connectionLost': {'en':'Connection lost. Trying to reconnect.','ar':'انقطع الاتصال. جارٍ إعادة الاتصال.'},
+  'connectedReady': {'en':'Connected. Nazra-AI is ready.','ar':'تم استعادة الاتصال. نظرة جاهزة.'},
+  'cameraUnavailable': {'en':'Camera stream unavailable. Please check the connection.','ar':'بث الكاميرا غير متاح. تحقق من الاتصال.'},
 };
 
 final appNavigatorKey = GlobalKey<NavigatorState>();

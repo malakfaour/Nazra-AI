@@ -10,3 +10,6 @@ backend/test_images/
 backend/results/
 data/
 vision/samples/
+
+# Local logs
+logs/
