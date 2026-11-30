@@ -68,6 +68,7 @@ Per-part docs: [vision/README.md](vision/README.md) (Rana: frames, OCR, search, 
 | `POST /search` | Rana | Takes text, time range, k. Returns frames with scores. |
 | `POST /ask` | Malak | Takes audio and language. Returns transcript, answer text, frame ids, confidence. |
 | `GET /frames`, `GET /qa-history` | Rana / Malak | Used by the dashboard. |
+| `GET /memory/summary`, `GET /frames/{id}/image?thumb=true` | Malak | App home memory card and answer/history thumbnails (proxied from the vision service; faces already blurred). |
 | `WS /events` | Malak | Live status. |
 | `GET /health` | Malak | Health check (not in the original table, used in the skeleton). |
 
@@ -198,6 +199,7 @@ Yes = works well · CPU / Light / Heavy / Tight = works with a caveat · No = do
 
 **Privacy / ground rules**
 - No face recognition. YOLO emits only a generic "person" label.
+- **Faces are blurred** before anything is stored or sent to the cloud: in `/ingest/frame` before OCR, CLIP and saving (vision), and in the backend before a phone photo goes to Gemini or history. Detector: OpenCV YuNet (`assets/face_detection_yunet_2023mar.onnx`, 0.23 MB, MIT); each face box is padded 25%, pixelated and blurred. Without the model the system fails closed: frames are dropped (`reason: "privacy"`) and photos get HTTP 503, so no unblurred face is ever kept.
 - A retention job deletes frames (files and database rows) older than `FRAME_RETENTION_HOURS` (default 4 hours). Keep only what you need.
 - Test only with people who agree.
 - **Cloud vision model:** at question time only the 1-3 retrieved frames (downscaled JPEG) and the question text are sent to Google's Gemini API; nothing is sent while just streaming. On the free tier, Google's terms allow prompts and images to be used to improve its products (and seen by human reviewers); a billing-enabled project does not. Check the current terms, avoid filming faces where possible, and ask the instructor whether this is acceptable.

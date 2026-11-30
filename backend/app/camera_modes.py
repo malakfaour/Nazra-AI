@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageChops, ImageOps, ImageStat, UnidentifiedImageError
 from pydantic import BaseModel
 
-from . import safety
+from . import face_blur, safety
 from .config import settings
 from .search import Frame, fetch_image, search_frames
 from .vlm import VLMUnavailable, ask_vlm
@@ -38,6 +38,11 @@ def normalized_image(data: bytes) -> bytes:
             if image.width < 16 or image.height < 16 or image.width * image.height > 24_000_000:
                 raise HTTPException(400, "image dimensions are invalid")
             image.thumbnail((settings.vlm_max_side, settings.vlm_max_side))
+            # Privacy: blur faces before the photo goes to Gemini or into history. Fail closed.
+            try:
+                image, _ = face_blur.blur_faces(image)
+            except face_blur.FaceBlurUnavailable as exc:
+                raise HTTPException(503, "face blurring is unavailable; image not used") from exc
             output = io.BytesIO()
             image.save(output, "JPEG", quality=85)
             return output.getvalue()

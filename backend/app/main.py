@@ -15,10 +15,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import camera_modes, history, pipeline, safety, stt
+from . import camera_modes, history, memory_view, pipeline, safety, stt
 from .config import settings
 from .events import hub, now_iso
 from .schemas import AskResponse, HealthResponse, QAItem
@@ -208,6 +208,23 @@ async def stop_live(session_id: str):
 async def qa_history(limit: int = 50) -> list[QAItem]:
     """Newest first. Used by the dashboard."""
     return history.recent(limit)
+
+
+@app.get("/frames/{frame_id}/image", tags=["memory"], response_class=Response,
+         responses={200: {"content": {"image/jpeg": {}}}})
+async def frame_image(frame_id: int, thumb: bool = False) -> Response:
+    """A stored frame (already face-blurred), so the app can show what an answer was based on."""
+    try:
+        data = await memory_view.frame_image(frame_id, thumb)
+    except memory_view.FrameUnavailable as e:
+        raise HTTPException(e.status, e.detail) from e
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
+
+
+@app.get("/memory/summary", response_model=memory_view.MemorySummary, tags=["memory"])
+async def memory_summary() -> memory_view.MemorySummary:
+    """Home-screen card: moments remembered, latest frame, objects seen recently, questions today."""
+    return await memory_view.summary()
 
 
 @app.websocket("/events")

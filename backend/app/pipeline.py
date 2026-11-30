@@ -106,6 +106,18 @@ async def _find_frames(question: str, search_text: str) -> tuple[list[Frame], fl
     return frames, top, False
 
 
+async def _english(text: str, audio_path: str) -> str:
+    """English version of a non-English question: Gemini translates the transcript (accurate,
+    ~1 s); Whisper's translate pass on the audio is the fallback when Gemini is unreachable."""
+    try:
+        english = await vlm.translate_to_english(text)
+        log.info("NAZRA_TRANSLATE source=gemini chars=%d", len(english))
+        return english
+    except VLMUnavailable as e:
+        log.warning("Gemini translation unavailable (%s); using Whisper translate", str(e)[:120])
+        return await asyncio.to_thread(stt.translate_to_english, audio_path)
+
+
 def _has_words(text: str) -> bool:
     return any(ch.isalpha() for ch in text)
 
@@ -145,17 +157,22 @@ async def run(audio_path: str, language: str) -> AskResponse:
     if lang == "en" or routing.is_about_now(text) or routing.historical_seconds(text) is not None:
         search_text = text
     else:
-        search_text = await asyncio.to_thread(stt.translate_to_english, audio_path)
+        search_text = await _english(text, audio_path)
     # "Hello, how are you? Where did I see the chair?" -> "Where did I see the chair?"
     search_text = routing.search_query(search_text or text)
     log.info("NAZRA_TIMING translation=%.2fs", time.perf_counter() - checkpoint)
     checkpoint = time.perf_counter()
-    if routing.is_recent_objects(text):
+    # Check the question types on the spoken text AND its English translation: the English rules
+    # are the most complete, so an Arabic question is recognised even in phrasings the Arabic
+    # rules don't list.
+    if routing.is_recent_objects(text) or routing.is_recent_objects(search_text):
         try:
             return await memory_intents.recent_objects(text, lang)
         except (httpx.HTTPError, VLMUnavailable):
             return await _cannot_answer(text, lang, "recent memory unavailable")
-    if routing.historical_seconds(text) is None and (routing.is_last_seen(text) or routing.is_object_location(text)):
+    if routing.historical_seconds(text) is None and any(
+        rule(t) for rule in (routing.is_last_seen, routing.is_object_location) for t in (text, search_text)
+    ):
         try:
             return await memory_intents.last_seen(text, search_text, lang)
         except (httpx.HTTPError, VLMUnavailable):

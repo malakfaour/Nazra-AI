@@ -3,17 +3,42 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 class AskResult {
-  const AskResult({required this.transcript, required this.answer, required this.language, required this.confidence});
+  const AskResult({required this.transcript, required this.answer, required this.language, required this.confidence,
+    this.frameIds = const []});
   final String transcript;
   final String answer;
   final String language;
   final double confidence;
+  /// Stored camera frames the answer was based on (face-blurred on the server).
+  final List<int> frameIds;
 
   factory AskResult.fromJson(Map<String, dynamic> json) => AskResult(
     transcript: json['transcript'] as String,
     answer: json['answer'] as String,
     language: json['language'] as String,
     confidence: (json['confidence'] as num).toDouble(),
+    frameIds: ((json['frame_ids'] as List<dynamic>?) ?? const <dynamic>[]).map((id) => (id as num).toInt()).toList(),
+  );
+}
+
+/// Home-screen memory card (GET /memory/summary).
+class MemorySummary {
+  const MemorySummary({required this.visionOnline, required this.framesRecent, this.latestFrameId,
+    this.latestFrameAt, this.recentObjects = const [], this.questionsToday = 0});
+  final bool visionOnline;
+  final int framesRecent;
+  final int? latestFrameId;
+  final DateTime? latestFrameAt;
+  final List<String> recentObjects;
+  final int questionsToday;
+
+  factory MemorySummary.fromJson(Map<String, dynamic> json) => MemorySummary(
+    visionOnline: json['vision_online'] as bool? ?? false,
+    framesRecent: (json['frames_recent'] as num?)?.toInt() ?? 0,
+    latestFrameId: (json['latest_frame_id'] as num?)?.toInt(),
+    latestFrameAt: json['latest_frame_at'] == null ? null : DateTime.tryParse(json['latest_frame_at'] as String),
+    recentObjects: ((json['recent_objects'] as List<dynamic>?) ?? const <dynamic>[]).map((o) => o.toString()).toList(),
+    questionsToday: (json['questions_today'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -86,6 +111,18 @@ class NazraApi {
   Future<List<QaItem>> history() async {
     final response = await _dio.get<List<dynamic>>('$baseUrl/qa-history');
     return response.data!.map((item) => QaItem.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
+  Future<MemorySummary> memorySummary() async => MemorySummary.fromJson(
+    (await _dio.get<Map<String, dynamic>>('$baseUrl/memory/summary')).data!);
+
+  /// A stored, face-blurred camera frame served by the backend.
+  String frameImageUrl(int id, {bool thumb = true}) => '$baseUrl/frames/$id/image${thumb ? '?thumb=true' : ''}';
+
+  /// WebSocket address of the backend's live progress events (WS /events).
+  Uri eventsUri() {
+    final base = Uri.parse(baseUrl);
+    return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '${base.path}/events');
   }
 
   Future<AskResult> analyzeCapture(Uint8List image, String language, {String? questionAudioPath,

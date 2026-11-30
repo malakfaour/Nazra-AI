@@ -160,6 +160,28 @@ async def _gemini(prompt: str, images: list[bytes], model_id: str | None, system
     raise VLMUnavailable("Gemini did not answer")
 
 
+TRANSLATE_SYSTEM = (
+    "You translate a spoken question into English for an image search. "
+    "Reply with the English translation only: no quotes, no explanation. "
+    "Keep names, numbers and any sign text exactly as said."
+)
+
+
+async def translate_to_english(text: str) -> str:
+    """Arabic/French transcript -> English, for CLIP search and the English routing rules.
+
+    Whisper's own translate pass (small model, beam 1) often garbles short Arabic questions,
+    which made the search miss frames it finds easily with a correct English question.
+    Raises VLMUnavailable when Gemini can't be reached, so the caller can fall back to Whisper.
+    """
+    if settings.vlm_provider != "gemini":
+        raise VLMUnavailable("text translation needs the Gemini provider")
+    out = (await _gemini(text, [], None, TRANSLATE_SYSTEM)).strip().strip('"“”')
+    if not out:
+        raise VLMUnavailable("Gemini returned an empty translation")
+    return out
+
+
 async def ask_vlm(
     prompt: str,
     images: list[bytes],
