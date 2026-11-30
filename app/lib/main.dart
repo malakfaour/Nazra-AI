@@ -13,6 +13,7 @@ import 'services/whip_publisher.dart';
 import 'services/speech_service.dart';
 import 'services/voice_commands.dart';
 import 'camera_modes_screen.dart';
+import 'ui/face_guard.dart';
 import 'ui/nazra_design.dart';
 
 void main() async {
@@ -565,8 +566,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       ]),
       const SizedBox(height: 12),
       Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(24), child: Stack(fit: StackFit.expand, children: [
-        ColoredBox(color: Colors.black, child: ready ? RTCVideoView(publisher.renderer, mirror: false,
-          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover) : const Center(child: CircularProgressIndicator())),
+        ColoredBox(color: Colors.black, child: ready ? FaceGuard(capture: publisher.captureFrame, cover: true,
+          child: RTCVideoView(publisher.renderer, mirror: false,
+          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)) : const Center(child: CircularProgressIndicator())),
         IgnorePointer(child: Padding(padding: const EdgeInsets.all(24), child: DecoratedBox(
           decoration: BoxDecoration(border: Border.all(color: Colors.white70, width: 2), borderRadius: BorderRadius.circular(28))))),
       ]))),
