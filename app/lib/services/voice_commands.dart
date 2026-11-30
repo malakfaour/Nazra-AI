@@ -20,7 +20,6 @@ class ParsedCommand {
   const ParsedCommand(this.intent);
   final VoiceIntent intent;
 }
-
 ParsedCommand? parseCommand(String transcript) {
   var text = transcript.toLowerCase()
       .replaceAll(RegExp(r'[\u064b-\u065f\u0640]'), '')
@@ -32,10 +31,10 @@ ParsedCommand? parseCommand(String transcript) {
   if (text.isEmpty) return null;
   bool matches(String pattern) => RegExp('^(?:$pattern)\$').hasMatch(text);
   if (matches(r'stop speaking|be quiet|اسكتي|سكتي|وقفي الكلام')) return const ParsedCommand(VoiceIntent.stopSpeaking);
-  if (matches(r'stop(?: (?:the )?live(?: mode| description)?)?|stop describing|وقفي? (?:الوضع المباشر|الوصف)|اطفي? المباشر|وقف')) {
+  if (matches(r'stop(?: (?:the )?live(?: mode| description)?)?|stop describing|(?:ال)?ا?يقاف (?:ال)?(?:وضع (?:ال)?مباشر|وصف)|وقفي? (?:ال)?(?:وضع (?:ال)?مباشر|وصف)|اطفي? (?:ال)?مباشر|وقف')) {
     return const ParsedCommand(VoiceIntent.stopLive);
   }
-  if (matches(r'start (?:the )?live(?: mode| description)?|begin live description|شغلي? الوضع المباشر|بلشي? الوصف|ابدا? الوصف')) {
+  if (matches(r'start (?:the )?live(?: mode| description)?|begin live description|(?:ال)?ت?شغ[يل]{1,3} (?:ال)?(?:وضع (?:ال)?مباشر|وصف)|بلشي? (?:ال)?وصف|ا?بد[اءئي]{0,3} (?:ال)?(?:وصف|وضع (?:ال)?مباشر)')) {
     return const ParsedCommand(VoiceIntent.startLive);
   }
   if (matches(r'pause(?: (?:the )?live(?: mode| description)?)?|وقفي? مؤقتا|ايقاف مؤقت')) return const ParsedCommand(VoiceIntent.pause);
