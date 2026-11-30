@@ -28,12 +28,18 @@ def find_faces(img: Image.Image) -> list[tuple[int, int, int, int]]:
     """Face boxes (x, y, w, h) in pixels."""
     if not MODEL_PATH.exists():
         raise FaceBlurUnavailable(f"face model missing: {MODEL_PATH} (see README, privacy)")
-    import cv2
+    try:
+        import cv2
+    except (ImportError, OSError) as exc:
+        raise FaceBlurUnavailable("OpenCV is unavailable; install backend requirements") from exc
 
     bgr = cv2.cvtColor(np.asarray(img.convert("RGB")), cv2.COLOR_RGB2BGR)
     h, w = bgr.shape[:2]
-    detector = cv2.FaceDetectorYN.create(str(MODEL_PATH), "", (w, h), SCORE_THRESHOLD, 0.3, 5000)
-    _, faces = detector.detect(bgr)
+    try:
+        detector = cv2.FaceDetectorYN.create(str(MODEL_PATH), "", (w, h), SCORE_THRESHOLD, 0.3, 5000)
+        _, faces = detector.detect(bgr)
+    except cv2.error as exc:
+        raise FaceBlurUnavailable("face detector could not process the image") from exc
     if faces is None:
         return []
     return [(int(f[0]), int(f[1]), int(f[2]), int(f[3])) for f in faces]

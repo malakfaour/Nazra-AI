@@ -36,7 +36,7 @@ class NazraPanel extends StatelessWidget {
         border: Border.all(color: dark ? const Color(0xFF3A3160) : NazraColors.lilac),
         boxShadow: const [BoxShadow(color: Color(0x14171350), blurRadius: 24, offset: Offset(0, 10))],
       ),
-      child: child,
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 }

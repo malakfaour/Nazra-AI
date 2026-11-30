@@ -60,6 +60,18 @@ class HealthResult {
   final bool mock;
 }
 
+class InvalidHealthResponse implements Exception {
+  const InvalidHealthResponse();
+  @override
+  String toString() => 'The server returned an invalid health response. Check the backend URL.';
+}
+
+class InvalidMemorySummaryResponse implements Exception {
+  const InvalidMemorySummaryResponse();
+  @override
+  String toString() => 'The backend returned an invalid visual memory status.';
+}
+
 class LiveResult {
   const LiveResult({required this.status, required this.language, this.sessionId, this.answer});
   final String status;
@@ -81,16 +93,15 @@ class NazraApi {
   final Dio _dio;
   final String baseUrl;
 
-  Future<HealthResult> health() async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        final response = await _dio.get<Map<String, dynamic>>('$baseUrl/health');
-        return HealthResult(mock: response.data!['mock'] as bool);
-      } on DioException catch (error) {
-        if (attempt >= 2 || !isTemporaryConnectionError(error)) rethrow;
-        await Future<void>.delayed(retryDelay(attempt));
-      }
+  Future<HealthResult> health({Duration timeout = const Duration(seconds: 12)}) async {
+    final response = await _dio.get<dynamic>('$baseUrl/health',
+      options: Options(receiveTimeout: const Duration(seconds: 5)))
+      .timeout(timeout);
+    final data = response.data;
+    if (data is! Map || data['status'] != 'ok' || data['mock'] is! bool) {
+      throw const InvalidHealthResponse();
     }
+    return HealthResult(mock: data['mock'] as bool);
   }
 
   Future<AskResult> ask(String audioPath, String language, {CancelToken? cancelToken}) async {
@@ -113,8 +124,17 @@ class NazraApi {
     return response.data!.map((item) => QaItem.fromJson(item as Map<String, dynamic>)).toList();
   }
 
-  Future<MemorySummary> memorySummary() async => MemorySummary.fromJson(
-    (await _dio.get<Map<String, dynamic>>('$baseUrl/memory/summary')).data!);
+  Future<MemorySummary> memorySummary() async {
+    final response = await _dio.get<dynamic>('$baseUrl/memory/summary',
+      options: Options(receiveTimeout: const Duration(seconds: 8)))
+      .timeout(const Duration(seconds: 12));
+    final data = response.data;
+    if (data is! Map<String, dynamic> || data['vision_online'] is! bool ||
+        data['frames_recent'] is! num || data['questions_today'] is! num) {
+      throw const InvalidMemorySummaryResponse();
+    }
+    return MemorySummary.fromJson(data);
+  }
 
   /// A stored, face-blurred camera frame served by the backend.
   String frameImageUrl(int id, {bool thumb = true}) => '$baseUrl/frames/$id/image${thumb ? '?thumb=true' : ''}';
@@ -173,11 +193,26 @@ bool isTemporaryConnectionError(DioException error) =>
 Duration retryDelay(int attempt) => Duration(seconds: 1 << attempt.clamp(0, 4).toInt());
 
 String readableError(Object error, [String language = 'en']) {
+  if (error is TimeoutException) {
+    return language == 'ar'
+      ? 'انتهت مهلة الاتصال بالخادم. تحقق من عنوانه وشبكة Wi-Fi.'
+      : 'Connection check timed out. Check the backend address and Wi-Fi.';
+  }
+  if (error is InvalidHealthResponse) {
+    return language == 'ar'
+      ? 'استجابة فحص الخادم غير صحيحة. تحقق من عنوان الخادم.'
+      : error.toString();
+  }
   if (language == 'ar' && error.toString().contains('Microphone permission')) {
     return 'إذن الميكروفون مطلوب. فعّله من إعدادات أندرويد.';
   }
   if (error is DioException) {
     final status = error.response?.statusCode;
+    if (status == 404) {
+      return language == 'ar'
+        ? 'صفحة /health غير موجودة على هذا العنوان. تحقق من عنوان خادم Nazra والمنفذ 8000.'
+        : 'No /health route at this address. Check the Nazra backend URL and port 8000.';
+    }
     if (language == 'ar') {
       if (error.type == DioExceptionType.cancel) return 'أُلغي الطلب. حاول مجددًا.';
       if (status != null) return 'أعاد الخادم خطأ $status. حاول مجددًا.';

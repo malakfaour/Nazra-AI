@@ -1,4 +1,5 @@
 """Faces are blurred before a phone photo reaches Gemini or history; fail closed without the model."""
+import builtins
 import io
 
 import numpy as np
@@ -68,6 +69,21 @@ def test_phone_photo_is_refused_without_the_face_model(monkeypatch, tmp_path):
     with pytest.raises(HTTPException) as e:
         camera_modes.normalized_image(jpeg(noisy()))
     assert e.value.status_code == 503
+
+
+def test_phone_photo_is_refused_when_opencv_is_missing(monkeypatch):
+    original_import = builtins.__import__
+
+    def without_cv2(name, *args, **kwargs):
+        if name == "cv2":
+            raise ModuleNotFoundError("No module named 'cv2'")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", without_cv2)
+    with pytest.raises(HTTPException) as error:
+        camera_modes.normalized_image(jpeg(noisy()))
+    assert error.value.status_code == 503
+    assert "face blurring is unavailable" in error.value.detail
 
 
 @pytest.mark.skipif(not face_blur.MODEL_PATH.exists(), reason="YuNet model not downloaded")

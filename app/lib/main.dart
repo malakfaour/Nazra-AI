@@ -188,6 +188,9 @@ const labels = <String, Map<String, String>>{
   'questionsToday': {'en':'questions today','ar':'سؤال اليوم'},
   'seenRecently': {'en':'Seen in the last 30 minutes','ar':'شوهد خلال آخر 30 دقيقة'},
   'visionOffline': {'en':'Visual memory is offline. Check that the vision service is running.','ar':'الذاكرة البصرية غير متصلة. تأكد من تشغيل خدمة الرؤية.'},
+  'memoryStatusUnavailable': {'en':'Could not check visual memory through the backend. Check its address and connection.','ar':'تعذّر فحص الذاكرة البصرية عبر الخادم. تحقق من عنوانه والاتصال.'},
+  'memoryRouteMissing': {'en':'The backend has no /memory/summary route. Check that the phone reaches the Nazra backend on port 8000.','ar':'صفحة /memory/summary غير موجودة. تأكد من وصول الهاتف إلى خادم نظرة على المنفذ 8000.'},
+  'addressChanged': {'en':'Backend address changed. Check connection again.','ar':'تغيّر عنوان الخادم. تحقق من الاتصال مجددًا.'},
   'noMemory': {'en':'Nothing remembered yet. Start streaming so Nazra can remember.','ar':'لا شيء محفوظ بعد. ابدأ البث لكي تتذكر نظرة.'},
   'online': {'en':'Online','ar':'متصل'},
   'offline': {'en':'Offline','ar':'غير متصل'},
@@ -302,9 +305,10 @@ class SpeechControls extends StatelessWidget {
 }
 
 class ConnectionStatus extends StatefulWidget {
-  const ConnectionStatus({super.key, required this.settings, this.onDark = false});
+  const ConnectionStatus({super.key, required this.settings, this.onDark = false, this.api});
   final AppSettings settings;
   final bool onDark;
+  final NazraApi? api;
   @override
   State<ConnectionStatus> createState() => _ConnectionStatusState();
 }
@@ -313,32 +317,48 @@ class _ConnectionStatusState extends State<ConnectionStatus> {
   Timer? timer;
   bool checking = false;
   bool? connected;
+  String? checkedUrl;
+  String? connectionError;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_check()); });
     timer = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_check()));
   }
+  @override
+  void didUpdateWidget(ConnectionStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (checkedUrl != widget.settings.apiUrl) {
+      connected = null;
+      connectionError = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_check()); });
+    }
+  }
   Future<void> _check() async {
-    if (checking || widget.settings.apiUrl.isEmpty) return;
+    final url = widget.settings.apiUrl;
+    if (checking || url.isEmpty) return;
     checking = true;
+    checkedUrl = url;
     try {
-      await NazraApi(widget.settings.apiUrl).health();
+      await (widget.api ?? NazraApi(url)).health().timeout(const Duration(seconds: 15));
+      if (!mounted || url != widget.settings.apiUrl) return;
       final wasConnected = connected;
-      if (mounted) setState(() => connected = true);
+      setState(() { connected = true; connectionError = null; });
       if (wasConnected == false && widget.settings.spokenStatus && !SpeechService.instance.speaking) {
         await SpeechService.instance.speak(widget.settings.t('connectedReady'),
           widget.settings.language, widget.settings.speechRate, automatic: true, remember: false);
       }
-    } catch (_) {
+    } catch (error) {
+      if (!mounted || url != widget.settings.apiUrl) return;
       final wasConnected = connected;
-      if (mounted) setState(() => connected = false);
+      setState(() { connected = false; connectionError = readableError(error, widget.settings.language); });
       if (wasConnected == true && widget.settings.spokenStatus && !SpeechService.instance.speaking) {
         await SpeechService.instance.speak(widget.settings.t('connectionLost'),
           widget.settings.language, widget.settings.speechRate, automatic: true, remember: false);
       }
     } finally {
       checking = false;
+      if (mounted && url != widget.settings.apiUrl) unawaited(_check());
     }
   }
   @override
@@ -349,15 +369,20 @@ class _ConnectionStatusState extends State<ConnectionStatus> {
     if (s.apiUrl.isEmpty) {
       return Text(s.t('configureServer'), style: widget.onDark ? const TextStyle(color: Colors.white) : null);
     }
-    final label = connected == null ? s.t('connecting') : connected! ? s.t('connectedReady') : s.t('connectionLost');
+    final label = connected == null ? s.t('connecting') : connected! ? s.t('connectedReady') : s.t('failed');
     final color = connected == null ? const Color(0xFFD97706)
         : connected! ? const Color(0xFF22C55E) : const Color(0xFFEF4444);
-    return Semantics(liveRegion: true, child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(child: NazraPill(label: label, color: color, onDark: widget.onDark)),
-      if (connected == false) TextButton(onPressed: checking ? null : _check,
-        style: widget.onDark ? TextButton.styleFrom(foregroundColor: Colors.white) : null,
-        child: Text(s.t('retry'))),
-    ]));
+    return Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: NazraPill(label: label, color: color, onDark: widget.onDark)),
+          if (connected == false) TextButton(onPressed: checking ? null : _check,
+            style: widget.onDark ? TextButton.styleFrom(foregroundColor: Colors.white) : null,
+            child: Text(s.t('retry'))),
+        ]),
+        if (connected == false && connectionError != null) Text(connectionError!,
+          style: TextStyle(color: widget.onDark ? Colors.white : Theme.of(context).colorScheme.error)),
+      ]));
   }
 }
 
@@ -635,6 +660,8 @@ class MemoryCard extends StatefulWidget {
 class _MemoryCardState extends State<MemoryCard> {
   MemorySummary? summary;
   bool failed = false;
+  bool routeMissing = false;
+  int loadGeneration = 0;
   Timer? timer;
   @override
   void initState() {
@@ -642,12 +669,30 @@ class _MemoryCardState extends State<MemoryCard> {
     unawaited(_load());
     timer = Timer.periodic(const Duration(seconds: 60), (_) => unawaited(_load()));
   }
+  @override
+  void didUpdateWidget(MemoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api.baseUrl != widget.api.baseUrl) {
+      summary = null;
+      failed = false;
+      routeMissing = false;
+      unawaited(_load());
+    }
+  }
   Future<void> _load() async {
+    final generation = ++loadGeneration;
     try {
       final next = await widget.api.memorySummary();
-      if (mounted) setState(() { summary = next; failed = false; });
-    } catch (_) {
-      if (mounted) setState(() => failed = true);
+      if (mounted && generation == loadGeneration) {
+        setState(() { summary = next; failed = false; routeMissing = false; });
+      }
+    } catch (error) {
+      if (mounted && generation == loadGeneration) {
+        setState(() {
+          failed = true;
+          routeMissing = error is DioException && error.response?.statusCode == 404;
+        });
+      }
     }
   }
   @override
@@ -702,6 +747,8 @@ class _MemoryCardState extends State<MemoryCard> {
         const SizedBox(height: 14),
         if (s == null && !failed)
           const LinearProgressIndicator(minHeight: 3)
+        else if (failed)
+          Text(t(routeMissing ? 'memoryRouteMissing' : 'memoryStatusUnavailable'))
         else if (offline)
           Text(t('visionOffline'))
         else
@@ -1100,6 +1147,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController apiController;
   late final TextEditingController whipController;
   String? diagnostic;
+  bool checkingConnection = false;
+  int checkGeneration = 0;
   @override
   void initState() {
     super.initState();
@@ -1109,20 +1158,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() { apiController.dispose(); whipController.dispose(); super.dispose(); }
   Future<void> _check() async {
+    if (checkingConnection) return;
     if (apiController.text.trim().isEmpty) {
       setState(() { diagnostic = widget.settings.t('configureServer'); });
       return;
     }
-    setState(() => diagnostic = widget.settings.t('connecting'));
+    final generation = ++checkGeneration;
+    final url = apiController.text.trim();
+    setState(() { checkingConnection = true; diagnostic = widget.settings.t('connecting'); });
     try {
-      final health = await (widget.api ?? NazraApi(apiController.text.trim())).health();
-      if (mounted) {
+      final health = await (widget.api ?? NazraApi(url)).health()
+        .timeout(const Duration(seconds: 15));
+      if (mounted && generation == checkGeneration && apiController.text.trim() == url) {
         setState(() => diagnostic = health.mock
           ? '${widget.settings.t('connectedReady')} (mock)' : widget.settings.t('connectedReady'));
       }
-    } catch (e) { if (mounted) setState(() => diagnostic = readableError(e, widget.settings.language)); }
+    } catch (e) {
+      if (mounted && generation == checkGeneration && apiController.text.trim() == url) {
+        setState(() => diagnostic = readableError(e, widget.settings.language));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          checkingConnection = false;
+          if (generation == checkGeneration && apiController.text.trim() != url) {
+            diagnostic = widget.settings.t('addressChanged');
+          }
+        });
+      }
+    }
   }
   Future<void> _save() async {
+    checkGeneration++;
     bool validUrl(String text) {
       if (text.isEmpty) return true;
       final uri = Uri.tryParse(text);
@@ -1194,7 +1261,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const SizedBox(height: 16),
       TextField(controller: whipController, keyboardType: TextInputType.url, decoration: InputDecoration(labelText: widget.settings.t('whipUrl'), hintText: 'http://<computer-LAN-IP>:8889/phone/whip')),
       const SizedBox(height: 20), FilledButton(onPressed: _save, child: Text(widget.settings.t('save'))),
-      const SizedBox(height: 12), OutlinedButton(onPressed: _check, child: Text(widget.settings.t('check'))),
+      const SizedBox(height: 12), OutlinedButton(onPressed: checkingConnection ? null : _check, child: Text(widget.settings.t('check'))),
       if (diagnostic != null) Padding(padding: const EdgeInsets.only(top: 16), child: Semantics(liveRegion: true, child: Text(diagnostic!))),
     ])));
 }
