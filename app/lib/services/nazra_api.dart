@@ -3,17 +3,42 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 class AskResult {
-  const AskResult({required this.transcript, required this.answer, required this.language, required this.confidence});
+  const AskResult({required this.transcript, required this.answer, required this.language, required this.confidence,
+    this.frameIds = const []});
   final String transcript;
   final String answer;
   final String language;
   final double confidence;
+  /// Stored camera frames the answer was based on (face-blurred on the server).
+  final List<int> frameIds;
 
   factory AskResult.fromJson(Map<String, dynamic> json) => AskResult(
     transcript: json['transcript'] as String,
     answer: json['answer'] as String,
     language: json['language'] as String,
     confidence: (json['confidence'] as num).toDouble(),
+    frameIds: ((json['frame_ids'] as List<dynamic>?) ?? const <dynamic>[]).map((id) => (id as num).toInt()).toList(),
+  );
+}
+
+/// Home-screen memory card (GET /memory/summary).
+class MemorySummary {
+  const MemorySummary({required this.visionOnline, required this.framesRecent, this.latestFrameId,
+    this.latestFrameAt, this.recentObjects = const [], this.questionsToday = 0});
+  final bool visionOnline;
+  final int framesRecent;
+  final int? latestFrameId;
+  final DateTime? latestFrameAt;
+  final List<String> recentObjects;
+  final int questionsToday;
+
+  factory MemorySummary.fromJson(Map<String, dynamic> json) => MemorySummary(
+    visionOnline: json['vision_online'] as bool? ?? false,
+    framesRecent: (json['frames_recent'] as num?)?.toInt() ?? 0,
+    latestFrameId: (json['latest_frame_id'] as num?)?.toInt(),
+    latestFrameAt: json['latest_frame_at'] == null ? null : DateTime.tryParse(json['latest_frame_at'] as String),
+    recentObjects: ((json['recent_objects'] as List<dynamic>?) ?? const <dynamic>[]).map((o) => o.toString()).toList(),
+    questionsToday: (json['questions_today'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -33,6 +58,18 @@ class QaItem {
 class HealthResult {
   const HealthResult({required this.mock});
   final bool mock;
+}
+
+class InvalidHealthResponse implements Exception {
+  const InvalidHealthResponse();
+  @override
+  String toString() => 'The server returned an invalid health response. Check the backend URL.';
+}
+
+class InvalidMemorySummaryResponse implements Exception {
+  const InvalidMemorySummaryResponse();
+  @override
+  String toString() => 'The backend returned an invalid visual memory status.';
 }
 
 class LiveResult {
@@ -56,16 +93,15 @@ class NazraApi {
   final Dio _dio;
   final String baseUrl;
 
-  Future<HealthResult> health() async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        final response = await _dio.get<Map<String, dynamic>>('$baseUrl/health');
-        return HealthResult(mock: response.data!['mock'] as bool);
-      } on DioException catch (error) {
-        if (attempt >= 2 || !isTemporaryConnectionError(error)) rethrow;
-        await Future<void>.delayed(retryDelay(attempt));
-      }
+  Future<HealthResult> health({Duration timeout = const Duration(seconds: 12)}) async {
+    final response = await _dio.get<dynamic>('$baseUrl/health',
+      options: Options(receiveTimeout: const Duration(seconds: 5)))
+      .timeout(timeout);
+    final data = response.data;
+    if (data is! Map || data['status'] != 'ok' || data['mock'] is! bool) {
+      throw const InvalidHealthResponse();
     }
+    return HealthResult(mock: data['mock'] as bool);
   }
 
   Future<AskResult> ask(String audioPath, String language, {CancelToken? cancelToken}) async {
@@ -86,6 +122,27 @@ class NazraApi {
   Future<List<QaItem>> history() async {
     final response = await _dio.get<List<dynamic>>('$baseUrl/qa-history');
     return response.data!.map((item) => QaItem.fromJson(item as Map<String, dynamic>)).toList();
+  }
+
+  Future<MemorySummary> memorySummary() async {
+    final response = await _dio.get<dynamic>('$baseUrl/memory/summary',
+      options: Options(receiveTimeout: const Duration(seconds: 8)))
+      .timeout(const Duration(seconds: 12));
+    final data = response.data;
+    if (data is! Map<String, dynamic> || data['vision_online'] is! bool ||
+        data['frames_recent'] is! num || data['questions_today'] is! num) {
+      throw const InvalidMemorySummaryResponse();
+    }
+    return MemorySummary.fromJson(data);
+  }
+
+  /// A stored, face-blurred camera frame served by the backend.
+  String frameImageUrl(int id, {bool thumb = true}) => '$baseUrl/frames/$id/image${thumb ? '?thumb=true' : ''}';
+
+  /// WebSocket address of the backend's live progress events (WS /events).
+  Uri eventsUri() {
+    final base = Uri.parse(baseUrl);
+    return base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '${base.path}/events');
   }
 
   Future<AskResult> analyzeCapture(Uint8List image, String language, {String? questionAudioPath,
@@ -136,11 +193,26 @@ bool isTemporaryConnectionError(DioException error) =>
 Duration retryDelay(int attempt) => Duration(seconds: 1 << attempt.clamp(0, 4).toInt());
 
 String readableError(Object error, [String language = 'en']) {
+  if (error is TimeoutException) {
+    return language == 'ar'
+      ? 'انتهت مهلة الاتصال بالخادم. تحقق من عنوانه وشبكة Wi-Fi.'
+      : 'Connection check timed out. Check the backend address and Wi-Fi.';
+  }
+  if (error is InvalidHealthResponse) {
+    return language == 'ar'
+      ? 'استجابة فحص الخادم غير صحيحة. تحقق من عنوان الخادم.'
+      : error.toString();
+  }
   if (language == 'ar' && error.toString().contains('Microphone permission')) {
     return 'إذن الميكروفون مطلوب. فعّله من إعدادات أندرويد.';
   }
   if (error is DioException) {
     final status = error.response?.statusCode;
+    if (status == 404) {
+      return language == 'ar'
+        ? 'صفحة /health غير موجودة على هذا العنوان. تحقق من عنوان خادم Nazra والمنفذ 8000.'
+        : 'No /health route at this address. Check the Nazra backend URL and port 8000.';
+    }
     if (language == 'ar') {
       if (error.type == DioExceptionType.cancel) return 'أُلغي الطلب. حاول مجددًا.';
       if (status != null) return 'أعاد الخادم خطأ $status. حاول مجددًا.';

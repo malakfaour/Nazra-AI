@@ -164,7 +164,11 @@ def is_object_location(text: str) -> bool:
 def is_recent_objects(text: str) -> bool:
     normalized = (text or "").lower()
     return bool(re.search(r"\b(?:what objects|which objects|what things)\b.*\b(?:recently|earlier)\b", normalized)
-                or re.search(r"(?:شو|ما)\s+(?:الاشياء|الأشياء|اغراض|أغراض).*(?:مؤخرا|مؤخرًا|قبل)", normalized))
+                or re.search(r"(?:شو|ما)\s+(?:الاشياء|الأشياء|اغراض|أغراض).*(?:مؤخرا|مؤخرًا|قبل)", normalized)
+                # "What did I see a little while ago?" with no object named: list what was seen
+                or re.search(r"\bwhat (?:did|have) (?:i|you|we) (?:just )?(?:see|seen)\b(?:\W+(?:recently|earlier|just now|"
+                             r"a (?:little )?(?:while|moment|minute) ago|a few minutes ago))\W*$", normalized)
+                or re.search(r"(?:رأي|شف|شاهد|ماذا|شو)[^؟?]*(?:منذ قليل|قبل قليل|من شوي|قبل شوي|من شوية|قبل شوية)", normalized))
 
 
 def is_about_now(*texts: str) -> bool:

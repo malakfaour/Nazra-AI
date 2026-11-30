@@ -28,6 +28,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from typing import Literal
 
+import face_blur
 from frame_filter import FrameFilter
 from retention import start_background
 from search import rank
@@ -112,6 +113,15 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
         except (UnidentifiedImageError, OSError):
             raise HTTPException(400, "image is not a readable picture")
         img.thumbnail((max_side, max_side))
+        # Privacy: blur faces before the frame is filtered, analysed or written to disk, so no
+        # stored JPEG, thumbnail, OCR or CLIP input ever holds an unblurred face. Fail closed.
+        try:
+            img, faces = face_blur.blur_faces(img)
+        except face_blur.FaceBlurUnavailable as e:
+            log.error("NAZRA_PRIVACY frame dropped: %s", e)
+            return {"stored": False, "reason": "privacy", "frame_id": None, "ocr_text": "", "objects": []}
+        if faces:
+            log.info("NAZRA_PRIVACY blurred_faces=%d", faces)
 
         if not busy.acquire(blocking=False):
             log.info("NAZRA_MEMORY_INGEST status=busy age_s=%.1f total_s=%.2f", age_s, time.perf_counter() - started)

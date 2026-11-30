@@ -393,3 +393,85 @@ def test_now_window_default_is_60_seconds():
 
     if "NOW_WINDOW_S" not in os.environ:  # .env may override it
         assert settings.now_window_s == 60
+
+
+# --- Arabic questions: Gemini translates the transcript (Nov 30 phone test) ---
+
+
+def test_arabic_question_uses_gemini_translation_for_search(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("ماذا كان يوجد على الأريكة الرمادية؟", "ar", 0.97))
+    monkeypatch.setattr(stt, "translate_to_english", lambda p: pytest.fail("Whisper translate is only the fallback"))
+    asked, got = {}, {}
+
+    async def gemini_translate(text):
+        asked["text"] = text
+        return "What was on the gray sofa?"
+
+    async def fake_search(text, k=3, **kw):
+        got.update(text=text, original=kw.get("text_original"))
+        return [frame(0.58, 43)]
+
+    async def fake_vlm(prompt, images, **kw):
+        return "كان على الأريكة الرمادية بطانية صفراء."
+
+    monkeypatch.setattr(vlm, "translate_to_english", gemini_translate)
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)
+    monkeypatch.setattr(vlm, "ask_vlm", fake_vlm)
+    body = post_ask("ar").json()
+    assert asked["text"] == "ماذا كان يوجد على الأريكة الرمادية؟"  # the transcript, not the audio
+    assert got["text"] == "What was on the gray sofa?" and got["original"].startswith("ماذا كان")
+    assert body["frame_ids"] == [43] and body["answer"].startswith("كان على الأريكة")
+
+
+def test_whisper_translate_is_the_fallback_when_gemini_is_down(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("ماذا مكتوب على اللافتة", "ar", 0.98))
+    got = {}
+
+    async def fake_search(text, k=3, **kw):
+        got["text"] = text
+        return []
+
+    monkeypatch.setattr(pipeline, "search_frames", fake_search)  # conftest makes Gemini unavailable
+    post_ask("ar")
+    assert got["text"] == "what does the sign say"  # from the stubbed Whisper translate
+
+
+def test_arabic_what_did_i_see_a_while_ago_lists_recent_objects(real_mode, monkeypatch):
+    monkeypatch.setattr(stt, "transcribe", lambda p, lang=None: ("ما ذرأيت منذ قليل؟", "ar", 0.9))
+    called = {}
+
+    async def fake_recent(question, language):
+        called.update(question=question, language=language)
+        return pipeline.AskResponse(transcript=question, language=language, answer="كرسي وطاولة", frame_ids=[1], confidence=1)
+
+    monkeypatch.setattr(pipeline.memory_intents, "recent_objects", fake_recent)
+    body = post_ask("ar").json()
+    assert called == {"question": "ما ذرأيت منذ قليل؟", "language": "ar"} and body["answer"] == "كرسي وطاولة"
+
+
+@pytest.mark.parametrize("q", ["ما ذرأيت منذ قليل؟", "شو شفت قبل شوي؟", "What did I see a little while ago?", "What did you see recently?"])
+def test_recent_objects_phrasings(q):
+    assert routing.is_recent_objects(q)
+
+
+@pytest.mark.parametrize("q", ["What did I see on the couch?", "Where did I see the chair?", "What did I see?"])
+def test_specific_memory_questions_are_not_recent_objects(q):
+    assert not routing.is_recent_objects(q)
+
+
+async def test_gemini_translation_request_is_text_only(monkeypatch):
+    from app.config import settings as s
+
+    monkeypatch.setattr(s, "vlm_provider", "gemini")
+    monkeypatch.setattr(s, "gemini_api_key", "test-key")
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"steps": [{"type": "model_output", "content": [{"type": "text", "text": "\"Where is the door?\""}]}]})
+
+    monkeypatch.setattr(vlm, "_transport", httpx.MockTransport(handler))
+    out = await vlm._gemini("وين الباب؟", [], None, vlm.TRANSLATE_SYSTEM)
+    assert out == "\"Where is the door?\""
+    assert seen["body"]["input"] == [{"type": "text", "text": "وين الباب؟"}]  # no images
+    assert "translate" in seen["body"]["system_instruction"].lower()

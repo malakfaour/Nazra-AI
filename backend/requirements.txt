@@ -10,6 +10,7 @@ faster-whisper>=1.0
 python-dotenv>=1.0
 tzdata>=2024.1  # IANA timezone data for Lebanon day boundaries on Windows
 pillow>=10
+opencv-python-headless>=4.9  # face blur (YuNet detector) before photos go to Gemini
 pytest>=8
 pytest-asyncio>=0.23
 # Optional offline fallback (VLM_PROVIDER=local, ~9 GB with the model): requirements-local.txt

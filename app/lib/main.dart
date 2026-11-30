@@ -7,13 +7,16 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'services/device_voice.dart';
+import 'services/live_events.dart';
 import 'services/nazra_api.dart';
 import 'services/voice_controller.dart';
 import 'services/whip_publisher.dart';
 import 'services/speech_service.dart';
 import 'services/voice_commands.dart';
 import 'camera_modes_screen.dart';
+import 'ui/face_guard.dart';
 import 'ui/nazra_design.dart';
+import 'ui/nazra_widgets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -180,6 +183,24 @@ const labels = <String, Map<String, String>>{
   'livePaused': {'en':'Live description paused.','ar':'توقف الوصف المباشر مؤقتًا.'},
   'connectionLost': {'en':'Connection lost. Trying to reconnect.','ar':'انقطع الاتصال. جارٍ إعادة الاتصال.'},
   'connectedReady': {'en':'Connected. Nazra-AI is ready.','ar':'تم استعادة الاتصال. نظرة جاهزة.'},
+  'memoryCard': {'en':'What Nazra remembers','ar':'ما تتذكره نظرة'},
+  'momentsRecent': {'en':'moments remembered','ar':'لحظة محفوظة'},
+  'questionsToday': {'en':'questions today','ar':'سؤال اليوم'},
+  'seenRecently': {'en':'Seen in the last 30 minutes','ar':'شوهد خلال آخر 30 دقيقة'},
+  'visionOffline': {'en':'Visual memory is offline. Check that the vision service is running.','ar':'الذاكرة البصرية غير متصلة. تأكد من تشغيل خدمة الرؤية.'},
+  'memoryStatusUnavailable': {'en':'Could not check visual memory through the backend. Check its address and connection.','ar':'تعذّر فحص الذاكرة البصرية عبر الخادم. تحقق من عنوانه والاتصال.'},
+  'memoryRouteMissing': {'en':'The backend has no /memory/summary route. Check that the phone reaches the Nazra backend on port 8000.','ar':'صفحة /memory/summary غير موجودة. تأكد من وصول الهاتف إلى خادم نظرة على المنفذ 8000.'},
+  'addressChanged': {'en':'Backend address changed. Check connection again.','ar':'تغيّر عنوان الخادم. تحقق من الاتصال مجددًا.'},
+  'noMemory': {'en':'Nothing remembered yet. Start streaming so Nazra can remember.','ar':'لا شيء محفوظ بعد. ابدأ البث لكي تتذكر نظرة.'},
+  'online': {'en':'Online','ar':'متصل'},
+  'offline': {'en':'Offline','ar':'غير متصل'},
+  'stageTranscribing': {'en':'Listening','ar':'الاستماع'},
+  'stageSearching': {'en':'Searching memory','ar':'البحث في الذاكرة'},
+  'stageAnswering': {'en':'Answering','ar':'الإجابة'},
+  'heard': {'en':'I heard','ar':'سمعت'},
+  'lookedAt': {'en':'What Nazra looked at','ar':'ما نظرت إليه نظرة'},
+  'confidence': {'en':'Confidence','ar':'الثقة'},
+  'privacyNote': {'en':'Faces are blurred before any image is saved.','ar':'تُموَّه الوجوه قبل حفظ أي صورة.'},
   'cameraUnavailable': {'en':'Camera stream unavailable. Please check the connection.','ar':'بث الكاميرا غير متاح. تحقق من الاتصال.'},
 };
 
@@ -284,8 +305,10 @@ class SpeechControls extends StatelessWidget {
 }
 
 class ConnectionStatus extends StatefulWidget {
-  const ConnectionStatus({super.key, required this.settings});
+  const ConnectionStatus({super.key, required this.settings, this.onDark = false, this.api});
   final AppSettings settings;
+  final bool onDark;
+  final NazraApi? api;
   @override
   State<ConnectionStatus> createState() => _ConnectionStatusState();
 }
@@ -294,45 +317,72 @@ class _ConnectionStatusState extends State<ConnectionStatus> {
   Timer? timer;
   bool checking = false;
   bool? connected;
+  String? checkedUrl;
+  String? connectionError;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_check()); });
     timer = Timer.periodic(const Duration(seconds: 30), (_) => unawaited(_check()));
   }
+  @override
+  void didUpdateWidget(ConnectionStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (checkedUrl != widget.settings.apiUrl) {
+      connected = null;
+      connectionError = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_check()); });
+    }
+  }
   Future<void> _check() async {
-    if (checking || widget.settings.apiUrl.isEmpty) return;
+    final url = widget.settings.apiUrl;
+    if (checking || url.isEmpty) return;
     checking = true;
+    checkedUrl = url;
     try {
-      await NazraApi(widget.settings.apiUrl).health();
+      await (widget.api ?? NazraApi(url)).health().timeout(const Duration(seconds: 15));
+      if (!mounted || url != widget.settings.apiUrl) return;
       final wasConnected = connected;
-      if (mounted) setState(() => connected = true);
+      setState(() { connected = true; connectionError = null; });
       if (wasConnected == false && widget.settings.spokenStatus && !SpeechService.instance.speaking) {
         await SpeechService.instance.speak(widget.settings.t('connectedReady'),
           widget.settings.language, widget.settings.speechRate, automatic: true, remember: false);
       }
-    } catch (_) {
+    } catch (error) {
+      if (!mounted || url != widget.settings.apiUrl) return;
       final wasConnected = connected;
-      if (mounted) setState(() => connected = false);
+      setState(() { connected = false; connectionError = readableError(error, widget.settings.language); });
       if (wasConnected == true && widget.settings.spokenStatus && !SpeechService.instance.speaking) {
         await SpeechService.instance.speak(widget.settings.t('connectionLost'),
           widget.settings.language, widget.settings.speechRate, automatic: true, remember: false);
       }
     } finally {
       checking = false;
+      if (mounted && url != widget.settings.apiUrl) unawaited(_check());
     }
   }
   @override
   void dispose() { timer?.cancel(); super.dispose(); }
   @override
   Widget build(BuildContext context) {
-    if (widget.settings.apiUrl.isEmpty) return Text(widget.settings.t('configureServer'));
-    return Semantics(liveRegion: true, child: Row(children: [
-      Expanded(child: Text(connected == null ? widget.settings.t('connecting')
-        : connected! ? widget.settings.t('connectedReady') : widget.settings.t('connectionLost'))),
-      if (connected == false) TextButton(onPressed: checking ? null : _check,
-        child: Text(widget.settings.t('retry'))),
-    ]));
+    final s = widget.settings;
+    if (s.apiUrl.isEmpty) {
+      return Text(s.t('configureServer'), style: widget.onDark ? const TextStyle(color: Colors.white) : null);
+    }
+    final label = connected == null ? s.t('connecting') : connected! ? s.t('connectedReady') : s.t('failed');
+    final color = connected == null ? const Color(0xFFD97706)
+        : connected! ? const Color(0xFF22C55E) : const Color(0xFFEF4444);
+    return Semantics(liveRegion: true, child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(child: NazraPill(label: label, color: color, onDark: widget.onDark)),
+          if (connected == false) TextButton(onPressed: checking ? null : _check,
+            style: widget.onDark ? TextButton.styleFrom(foregroundColor: Colors.white) : null,
+            child: Text(s.t('retry'))),
+        ]),
+        if (connected == false && connectionError != null) Text(connectionError!,
+          style: TextStyle(color: widget.onDark ? Colors.white : Theme.of(context).colorScheme.error)),
+      ]));
   }
 }
 
@@ -395,11 +445,29 @@ class _NazraAppState extends State<NazraApp> with WidgetsBindingObserver {
     builder: (context, child) => Directionality(textDirection: settings.language == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: MediaQuery(data: MediaQuery.of(context).copyWith(
         textScaler: TextScaler.linear(MediaQuery.textScalerOf(context).scale(1) * settings.textScale)), child: child!)),
-    theme: ThemeData(scaffoldBackgroundColor: settings.highContrast ? Colors.white : NazraColors.canvas,
-      colorScheme: ColorScheme.fromSeed(seedColor: NazraColors.violet, surface: settings.highContrast ? Colors.white : NazraColors.canvas), useMaterial3: true,
+    theme: ThemeData(useMaterial3: true,
+      scaffoldBackgroundColor: settings.highContrast ? Colors.white : NazraColors.canvas,
+      colorScheme: ColorScheme.fromSeed(seedColor: NazraColors.violet, primary: NazraColors.violet,
+        surface: settings.highContrast ? Colors.white : NazraColors.canvas),
       textTheme: const TextTheme(bodyLarge: TextStyle(fontSize: 18), titleLarge: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
-      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: Size.fromHeight(settings.largeControls ? 72 : 56))),
-      outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(minimumSize: Size.fromHeight(settings.largeControls ? 64 : 52)))),
+      appBarTheme: const AppBarTheme(backgroundColor: Colors.transparent, surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0, centerTitle: true, foregroundColor: NazraColors.ink,
+        titleTextStyle: TextStyle(color: NazraColors.ink, fontSize: 21, fontWeight: FontWeight.w800)),
+      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+        minimumSize: Size.fromHeight(settings.largeControls ? 72 : 56),
+        backgroundColor: NazraColors.violet, foregroundColor: Colors.white,
+        textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)))),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: OutlinedButton.styleFrom(
+        minimumSize: Size.fromHeight(settings.largeControls ? 64 : 52),
+        foregroundColor: NazraColors.violet, side: const BorderSide(color: NazraColors.violet, width: 1.5),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)))),
+      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: NazraColors.lilac)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: NazraColors.lilac)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: NazraColors.violet, width: 2))),
+      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating)),
     home: SplashScreen(settings: settings),
   );
   });
@@ -419,18 +487,31 @@ class _SplashScreenState extends State<SplashScreen> {
       if (mounted) Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => HomeScreen(settings: widget.settings)));
     });
   }
+  static Widget _glow(double size) => Container(width: size, height: size,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .07)));
   @override
   Widget build(BuildContext context) => Scaffold(body: Container(
-    decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-      colors: [Color(0xFF171156), Color(0xFF4824AD), Color(0xFF22135E)])),
+    decoration: const BoxDecoration(gradient: NazraGradients.hero),
     child: SafeArea(child: Stack(children: [
+      Positioned(top: -70, right: -50, child: _glow(240)),
+      Positioned(top: 190, left: -80, child: _glow(170)),
       const Align(alignment: Alignment.bottomCenter, child: NazraWave(height: 180)),
-      Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const NazraLogo(size: 110, color: Colors.white), const SizedBox(height: 12),
-        const Text('Nazra', style: TextStyle(color: Colors.white, fontSize: 48, fontWeight: FontWeight.bold)),
-        const Text('نظرة', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 22), Text(widget.settings.t('tagline'), style: const TextStyle(color: Colors.white, fontSize: 18)),
-      ])),
+      Center(child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1), duration: const Duration(milliseconds: 600), curve: Curves.easeOutCubic,
+        builder: (context, v, child) => Opacity(opacity: v, child: Transform.scale(scale: .9 + .1 * v, child: child)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .1),
+              border: Border.all(color: Colors.white.withValues(alpha: .25))),
+            child: const NazraLogo(size: 84, color: Colors.white)),
+          const SizedBox(height: 18),
+          const Text('Nazra', style: TextStyle(color: Colors.white, fontSize: 48, fontWeight: FontWeight.w900, letterSpacing: 1)),
+          const Text('نظرة', style: TextStyle(color: Colors.white70, fontSize: 30, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 18),
+          Text(widget.settings.t('tagline'), style: const TextStyle(color: Colors.white, fontSize: 18)),
+          const SizedBox(height: 14),
+          NazraPill(label: widget.settings.t('privacyNote'), color: Colors.white, icon: Icons.shield_outlined, onDark: true),
+        ]))),
       Positioned(left: 24, right: 24, bottom: 35, child: FilledButton(
         style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: NazraColors.ink),
         onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => HomeScreen(settings: widget.settings))),
@@ -441,64 +522,240 @@ class _SplashScreenState extends State<SplashScreen> {
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.settings});
   final AppSettings settings;
+
+  void _open(BuildContext context, Widget screen) =>
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(centerTitle: true, title: const NazraLogo(size: 44), actions: [AnimatedBuilder(
-      animation: HandsFreeController.instance, builder: (context, _) => IconButton(
-      tooltip: settings.t(HandsFreeController.instance.enabled ? 'disableVoice' : 'enableVoice'),
-      icon: Icon(HandsFreeController.instance.enabled ? Icons.mic : Icons.mic_off), onPressed: () async {
-        settings.voiceCommands = !HandsFreeController.instance.enabled;
-        if (settings.voiceCommands) { await HandsFreeController.instance.enable(); }
-        else { await HandsFreeController.instance.disable(); }
-        settings.voiceCommands = HandsFreeController.instance.enabled;
-        await settings.save();
-      })), IconButton(
-      tooltip: settings.t('settings'), icon: const Icon(Icons.settings_outlined),
-      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsScreen(settings: settings))))]),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.all(22), children: [
-      Text(settings.t('howHelp'), style: const TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
-      const SizedBox(height: 14),
-      NazraPrimaryAction(icon: Icons.visibility, title: settings.t('surroundings'), description: settings.t('surroundingsHint'),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => LiveDescriptionScreen(settings: settings)))),
-      const SizedBox(height: 12),
-      NazraPrimaryAction(icon: Icons.text_snippet, title: settings.t('readText'), description: settings.t('readTextHint'),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CaptureAnswerScreen(settings: settings, initialTask: 'read_text')))),
-      const SizedBox(height: 12),
-      NazraPrimaryAction(icon: Icons.mic, title: settings.t('ask'), description: settings.t('askSubtitle'),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VoiceScreen(settings: settings)))),
-      const SizedBox(height: 12),
-      NazraPrimaryAction(icon: Icons.history, title: settings.t('memory'), description: settings.t('memoryHint'),
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(settings: settings)))),
-      const SizedBox(height: 16),
-      ConnectionStatus(settings: settings),
-      AnimatedBuilder(animation: HandsFreeController.instance, builder: (context, _) {
-        final listener = HandsFreeController.instance;
-        return Column(children: [Semantics(liveRegion: true, child: SwitchListTile(
-          title: Text(settings.t('enableVoice')),
-          subtitle: Text(listener.enabled ? settings.t(switch (listener.phase) {
-            VoiceCommandPhase.recording => 'listeningNow',
-            VoiceCommandPhase.processing => 'listeningProcessing',
-            VoiceCommandPhase.recognized => 'voiceRecognized',
-            VoiceCommandPhase.executing => 'voiceExecuting',
-            VoiceCommandPhase.unrecognized => 'voiceUnrecognized',
-            VoiceCommandPhase.error => 'failed',
-            _ => 'listeningWaiting',
-          }) : settings.t('listenOff')),
-          value: listener.enabled,
-          onChanged: (value) async {
-            settings.voiceCommands = value;
-            if (value) { await listener.enable(); } else { await listener.disable(); }
-            settings.voiceCommands = listener.enabled;
+  Widget build(BuildContext context) {
+    final api = settings.apiUrl.isEmpty ? null : NazraApi(settings.apiUrl);
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: _HomeHeader.top, foregroundColor: Colors.white, centerTitle: false,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        title: const Row(mainAxisSize: MainAxisSize.min, children: [
+          NazraLogo(size: 32, color: Colors.white), SizedBox(width: 8),
+          Text('Nazra', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900)),
+        ]),
+        actions: [AnimatedBuilder(
+          animation: HandsFreeController.instance, builder: (context, _) => IconButton(
+          tooltip: settings.t(HandsFreeController.instance.enabled ? 'disableVoice' : 'enableVoice'),
+          icon: Icon(HandsFreeController.instance.enabled ? Icons.mic : Icons.mic_off), onPressed: () async {
+            settings.voiceCommands = !HandsFreeController.instance.enabled;
+            if (settings.voiceCommands) { await HandsFreeController.instance.enable(); }
+            else { await HandsFreeController.instance.disable(); }
+            settings.voiceCommands = HandsFreeController.instance.enabled;
             await settings.save();
-          },
-        )),
-          if (listener.error != null) Semantics(liveRegion: true, child: Text(listener.error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error))),
-        ]);
-      }),
-      SpeechControls(settings: settings),
-      const SizedBox(height: 12), Text(settings.t('warning'), textAlign: TextAlign.center),
-    ])));
+          })), IconButton(
+          tooltip: settings.t('settings'), icon: const Icon(Icons.settings_outlined),
+          onPressed: () => _open(context, SettingsScreen(settings: settings)))]),
+      body: ListView(padding: EdgeInsets.only(bottom: 28 + MediaQuery.paddingOf(context).bottom), children: [
+        _HomeHeader(settings: settings),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 0), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (api != null) ...[
+            MemoryCard(settings: settings, api: api,
+              onOpen: () => _open(context, HistoryScreen(settings: settings))),
+            const SizedBox(height: 18),
+          ],
+          NazraFeatureTile(icon: Icons.visibility_rounded, gradient: NazraGradients.describe,
+            title: settings.t('surroundings'), description: settings.t('surroundingsHint'),
+            onPressed: () => _open(context, LiveDescriptionScreen(settings: settings))),
+          const SizedBox(height: 14),
+          NazraFeatureTile(icon: Icons.document_scanner_rounded, gradient: NazraGradients.read,
+            title: settings.t('readText'), description: settings.t('readTextHint'),
+            onPressed: () => _open(context, CaptureAnswerScreen(settings: settings, initialTask: 'read_text'))),
+          const SizedBox(height: 14),
+          NazraFeatureTile(icon: Icons.mic_rounded, gradient: NazraGradients.ask,
+            title: settings.t('ask'), description: settings.t('askSubtitle'),
+            onPressed: () => _open(context, VoiceScreen(settings: settings))),
+          const SizedBox(height: 14),
+          NazraFeatureTile(icon: Icons.history_rounded, gradient: NazraGradients.live,
+            title: settings.t('memory'), description: settings.t('memoryHint'),
+            onPressed: () => _open(context, HistoryScreen(settings: settings))),
+          const SizedBox(height: 20),
+          NazraPanel(padding: const EdgeInsets.fromLTRB(6, 8, 6, 16), child: Column(children: [
+            AnimatedBuilder(animation: HandsFreeController.instance, builder: (context, _) {
+              final listener = HandsFreeController.instance;
+              return Column(children: [Semantics(liveRegion: true, child: SwitchListTile(
+                secondary: Icon(listener.enabled ? Icons.hearing_rounded : Icons.hearing_disabled_rounded, color: NazraColors.violet),
+                title: Text(settings.t('enableVoice'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(listener.enabled ? settings.t(switch (listener.phase) {
+                  VoiceCommandPhase.recording => 'listeningNow',
+                  VoiceCommandPhase.processing => 'listeningProcessing',
+                  VoiceCommandPhase.recognized => 'voiceRecognized',
+                  VoiceCommandPhase.executing => 'voiceExecuting',
+                  VoiceCommandPhase.unrecognized => 'voiceUnrecognized',
+                  VoiceCommandPhase.error => 'failed',
+                  _ => 'listeningWaiting',
+                }) : settings.t('listenOff')),
+                value: listener.enabled,
+                onChanged: (value) async {
+                  settings.voiceCommands = value;
+                  if (value) { await listener.enable(); } else { await listener.disable(); }
+                  settings.voiceCommands = listener.enabled;
+                  await settings.save();
+                },
+              )),
+                if (listener.error != null) Semantics(liveRegion: true, child: Text(listener.error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error))),
+              ]);
+            }),
+            const Divider(height: 20, indent: 16, endIndent: 16),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: SpeechControls(settings: settings)),
+          ])),
+          const SizedBox(height: 18),
+          Row(children: [
+            const Icon(Icons.shield_outlined, size: 18, color: NazraColors.violet), const SizedBox(width: 8),
+            Expanded(child: Text(settings.t('privacyNote'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+          ]),
+          const SizedBox(height: 8),
+          Text(settings.t('warning'), style: const TextStyle(fontSize: 13)),
+        ])),
+      ]),
+    );
+  }
+}
+
+/// Gradient greeting block under the app bar with the live connection pill.
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({required this.settings});
+  final AppSettings settings;
+  static const top = Color(0xFF171156);
+  @override
+  Widget build(BuildContext context) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: const BoxDecoration(
+      borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
+      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [top, Color(0xFF3B1F9E), Color(0xFF4F2FC4)])),
+    child: Stack(children: [
+      Positioned(right: -40, top: -30, child: Container(width: 170, height: 170,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: .06)))),
+      Positioned(right: 60, bottom: -50, child: Container(width: 110, height: 110,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: const Color(0xFF1055D6).withValues(alpha: .35)))),
+      Padding(padding: const EdgeInsets.fromLTRB(22, 6, 22, 28), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(settings.t('hello'), style: const TextStyle(color: Colors.white70, fontSize: 18, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(settings.t('howHelp'), style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.w900, height: 1.15)),
+        const SizedBox(height: 16),
+        ConnectionStatus(settings: settings, onDark: true),
+      ])),
+    ]),
+  );
+}
+
+/// Home card fed by GET /memory/summary: how much Nazra remembers, the latest (face-blurred) frame,
+/// and the objects it saw in the last 30 minutes. Refreshes every minute.
+class MemoryCard extends StatefulWidget {
+  const MemoryCard({super.key, required this.settings, required this.api, required this.onOpen});
+  final AppSettings settings;
+  final NazraApi api;
+  final VoidCallback onOpen;
+  @override
+  State<MemoryCard> createState() => _MemoryCardState();
+}
+
+class _MemoryCardState extends State<MemoryCard> {
+  MemorySummary? summary;
+  bool failed = false;
+  bool routeMissing = false;
+  int loadGeneration = 0;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+    timer = Timer.periodic(const Duration(seconds: 60), (_) => unawaited(_load()));
+  }
+  @override
+  void didUpdateWidget(MemoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.api.baseUrl != widget.api.baseUrl) {
+      summary = null;
+      failed = false;
+      routeMissing = false;
+      unawaited(_load());
+    }
+  }
+  Future<void> _load() async {
+    final generation = ++loadGeneration;
+    try {
+      final next = await widget.api.memorySummary();
+      if (mounted && generation == loadGeneration) {
+        setState(() { summary = next; failed = false; routeMissing = false; });
+      }
+    } catch (error) {
+      if (mounted && generation == loadGeneration) {
+        setState(() {
+          failed = true;
+          routeMissing = error is DioException && error.response?.statusCode == 404;
+        });
+      }
+    }
+  }
+  @override
+  void dispose() { timer?.cancel(); super.dispose(); }
+  List<Widget> _details(MemorySummary s) {
+    final t = widget.settings.t;
+    final latest = s.latestFrameId;
+    return [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (latest != null) ...[
+          NazraFrameImage(url: widget.api.frameImageUrl(latest), width: 112, height: 84),
+          const SizedBox(width: 14),
+        ],
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${s.framesRecent}', style: const TextStyle(color: NazraColors.violet, fontSize: 32, fontWeight: FontWeight.w900, height: 1)),
+          const SizedBox(height: 2),
+          Text(t('momentsRecent'), style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          Text('${s.questionsToday} ${t('questionsToday')}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        ])),
+      ]),
+      if (s.framesRecent == 0) Padding(padding: const EdgeInsets.only(top: 10), child: Text(t('noMemory'))),
+      if (s.recentObjects.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        Text(t('seenRecently'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: NazraColors.ink)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final name in s.recentObjects)
+            NazraPill(label: name, color: NazraColors.violet, icon: Icons.label_outline_rounded),
+        ]),
+      ],
+    ];
+  }
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.settings.t;
+    final s = summary;
+    final offline = failed || (s != null && !s.visionOnline);
+    final spoken = s == null || offline ? t('memoryCard')
+        : '${t('memoryCard')}. ${s.framesRecent} ${t('momentsRecent')}. ${s.questionsToday} ${t('questionsToday')}.'
+          '${s.recentObjects.isEmpty ? '' : ' ${t('seenRecently')}: ${s.recentObjects.join(', ')}.'}';
+    return Semantics(button: true, label: spoken, onTap: widget.onOpen, child: ExcludeSemantics(child: Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: widget.onOpen, borderRadius: BorderRadius.circular(24), child: NazraPanel(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.auto_awesome_motion_rounded, color: NazraColors.violet), const SizedBox(width: 8),
+          Expanded(child: Text(t('memoryCard'), style: const TextStyle(color: NazraColors.ink, fontSize: 18, fontWeight: FontWeight.w800))),
+          if (s != null || failed) NazraPill(label: t(offline ? 'offline' : 'online'),
+            color: offline ? const Color(0xFFDC2626) : const Color(0xFF16A34A)),
+        ]),
+        const SizedBox(height: 14),
+        if (s == null && !failed)
+          const LinearProgressIndicator(minHeight: 3)
+        else if (failed)
+          Text(t(routeMissing ? 'memoryRouteMissing' : 'memoryStatusUnavailable'))
+        else if (offline)
+          Text(t('visionOffline'))
+        else
+          ..._details(s!),
+      ]))),
+    )));
+  }
 }
 
 class CameraScreen extends StatefulWidget {
@@ -565,8 +822,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       ]),
       const SizedBox(height: 12),
       Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(24), child: Stack(fit: StackFit.expand, children: [
-        ColoredBox(color: Colors.black, child: ready ? RTCVideoView(publisher.renderer, mirror: false,
-          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover) : const Center(child: CircularProgressIndicator())),
+        ColoredBox(color: Colors.black, child: ready ? FaceGuard(capture: publisher.captureFrame, cover: true,
+          child: RTCVideoView(publisher.renderer, mirror: false,
+          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)) : const Center(child: CircularProgressIndicator())),
         IgnorePointer(child: Padding(padding: const EdgeInsets.all(24), child: DecoratedBox(
           decoration: BoxDecoration(border: Border.all(color: Colors.white70, width: 2), borderRadius: BorderRadius.circular(28))))),
       ]))),
@@ -607,6 +865,17 @@ class _VoiceScreenState extends State<VoiceScreen> {
   String? localError;
   String? speechError;
   bool listeningSuspended = false;
+  /// Live "Listening → Searching memory → Answering" from WS /events (null when no server or in tests).
+  LiveEvents? events;
+  NazraApi get _api => widget.api ?? NazraApi(widget.settings.apiUrl);
+  void _onEvents() { if (mounted) setState(() {}); }
+  int get _stageIndex => switch (events?.stage) {
+    AnswerStage.transcribing => 0,
+    AnswerStage.searching => 1,
+    AnswerStage.answering => 2,
+    AnswerStage.done => 3,
+    _ => -1,
+  };
   void _resumeListening() {
     if (!listeningSuspended) return;
     listeningSuspended = false;
@@ -615,6 +884,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.api == null && widget.settings.apiUrl.isNotEmpty) {
+      events = LiveEvents(NazraApi(widget.settings.apiUrl).eventsUri())..addListener(_onEvents);
+      events!.connect();
+    }
     controller = VoiceController(recorder, (path) async {
       await widget.settings.feedback(kind: FeedbackKind.recordingStop);
       if (widget.settings.spokenStatus) {
@@ -624,7 +897,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       final token = CancelToken();
       requestToken = token;
       try {
-        result = await (widget.api ?? NazraApi(widget.settings.apiUrl)).ask(path, widget.settings.language, cancelToken: token);
+        result = await _api.ask(path, widget.settings.language, cancelToken: token);
         if (widget.settings.speakAnswers) {
           try {
             await tts.speak(result!.answer, result!.language, widget.settings.speechRate);
@@ -653,6 +926,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
       return;
     }
     setState(() { localError = null; speechError = null; });
+    events?.reset();
     HandsFreeController.instance.suspend();
     listeningSuspended = true;
     await HandsFreeController.instance.waitUntilIdle();
@@ -677,6 +951,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
   @override
   void dispose() {
     controller.onChanged = null;
+    events?.removeListener(_onEvents);
+    events?.dispose();
     unawaited(_close().catchError((Object _) {}));
     super.dispose();
   }
@@ -689,21 +965,67 @@ class _VoiceScreenState extends State<VoiceScreen> {
       body: SafeArea(child: Stack(children: [
         ListView(padding: const EdgeInsets.fromLTRB(24, 26, 24, 140), children: [
           if (busy) ...[
-            const SizedBox(height: 70),
-            const Center(child: SizedBox(width: 150, height: 150, child: CircularProgressIndicator(strokeWidth: 10, color: NazraColors.violet))),
-            const SizedBox(height: 38),
+            const SizedBox(height: 18),
+            const Center(child: NazraOrb(active: true, icon: Icons.auto_awesome_rounded)),
+            const SizedBox(height: 14),
             Semantics(liveRegion: true, child: Text(widget.settings.t('processing'), textAlign: TextAlign.center,
               style: const TextStyle(color: NazraColors.ink, fontSize: 24, fontWeight: FontWeight.bold))),
+            if (events != null) ...[
+              const SizedBox(height: 22),
+              NazraPanel(child: Column(children: [
+                NazraStageStepper(current: _stageIndex, labels: [widget.settings.t('stageTranscribing'),
+                  widget.settings.t('stageSearching'), widget.settings.t('stageAnswering')]),
+                if ((events!.transcript ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Semantics(liveRegion: true, child: Text('${widget.settings.t('heard')}: “${events!.transcript}”',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 17, fontStyle: FontStyle.italic, color: NazraColors.ink))),
+                ],
+                if (events!.frames.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  NazraFrameStrip(height: 64, semanticLabel: widget.settings.t('lookedAt'),
+                    urls: [for (final id in events!.frames) _api.frameImageUrl(id)]),
+                ],
+              ])),
+            ],
           ] else if (result != null && controller.phase == VoicePhase.answered) ...[
-            const SizedBox(height: 35),
-            const Center(child: Icon(Icons.check_circle_rounded, color: Color(0xFF25A980), size: 78)),
-            const SizedBox(height: 26),
-            Text(result!.answer, textAlign: TextAlign.center,
-              style: const TextStyle(color: NazraColors.ink, fontSize: 27, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 18),
-            Text('${widget.settings.t('question')}: ${result!.transcript}', textAlign: TextAlign.center),
-            if (speechError != null) Text(speechError!, textAlign: TextAlign.center),
-            const SizedBox(height: 32),
+            const SizedBox(height: 8),
+            NazraPanel(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(width: 36, height: 36, decoration: const BoxDecoration(shape: BoxShape.circle, gradient: NazraGradients.describe),
+                  child: const Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 20)),
+                const SizedBox(width: 10),
+                Text(widget.settings.t('answer'), style: const TextStyle(color: NazraColors.violet, fontSize: 16, fontWeight: FontWeight.w800)),
+              ]),
+              const SizedBox(height: 14),
+              Semantics(liveRegion: true, child: Text(result!.answer,
+                style: const TextStyle(color: NazraColors.ink, fontSize: 25, fontWeight: FontWeight.bold, height: 1.3))),
+              if (result!.confidence > 0) ...[
+                const SizedBox(height: 16),
+                NazraConfidence(value: result!.confidence, label: widget.settings.t('confidence')),
+              ],
+            ])),
+            const SizedBox(height: 12),
+            NazraPanel(padding: const EdgeInsets.all(16), color: NazraColors.lilac, child: Row(children: [
+              const Icon(Icons.record_voice_over_rounded, color: NazraColors.violet), const SizedBox(width: 12),
+              Expanded(child: Text('${widget.settings.t('question')}: ${result!.transcript}',
+                style: const TextStyle(color: NazraColors.ink, fontSize: 16))),
+            ])),
+            if (result!.frameIds.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(widget.settings.t('lookedAt'), style: const TextStyle(color: NazraColors.ink, fontSize: 16, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              NazraFrameStrip(height: 96, semanticLabel: widget.settings.t('lookedAt'),
+                urls: [for (final id in result!.frameIds) _api.frameImageUrl(id)]),
+              const SizedBox(height: 8),
+              Row(children: [
+                const Icon(Icons.shield_outlined, size: 16, color: NazraColors.violet), const SizedBox(width: 6),
+                Expanded(child: Text(widget.settings.t('privacyNote'), style: const TextStyle(fontSize: 13))),
+              ]),
+            ],
+            if (speechError != null) Padding(padding: const EdgeInsets.only(top: 12),
+              child: Text(speechError!, textAlign: TextAlign.center)),
+            const SizedBox(height: 24),
             FilledButton.icon(onPressed: () async {
               try {
                 await tts.speak(result!.answer, result!.language, widget.settings.speechRate);
@@ -715,9 +1037,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
             const SizedBox(height: 14),
             OutlinedButton(onPressed: () { setState(() => result = null); }, child: Text(widget.settings.t('followUp'))),
           ] else ...[
-            const SizedBox(height: 50),
-            Center(child: CircleAvatar(radius: 78, backgroundColor: NazraColors.lilac,
-              child: Icon(recording ? Icons.mic : Icons.graphic_eq_rounded, size: 80, color: NazraColors.violet))),
+            const SizedBox(height: 20),
+            Center(child: NazraOrb(active: recording, icon: recording ? Icons.mic : Icons.graphic_eq_rounded)),
             const SizedBox(height: 28),
             Text(recording ? widget.settings.t('record') : widget.settings.t('askSubtitle'), textAlign: TextAlign.center,
               style: const TextStyle(color: NazraColors.ink, fontSize: 23, fontWeight: FontWeight.bold)),
@@ -784,18 +1105,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
       return ListView(padding: const EdgeInsets.all(20), children: [
         TextField(onChanged: (value) => setState(() { query = value; }), decoration: InputDecoration(
           hintText: widget.settings.language == 'ar' ? 'ابحث في الأسئلة...' : 'Search your history...',
-          prefixIcon: const Icon(Icons.search), filled: true, fillColor: NazraColors.lilac,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none))),
+          prefixIcon: const Icon(Icons.search_rounded, color: NazraColors.violet), filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: NazraColors.lilac)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: NazraColors.lilac)))),
         const SizedBox(height: 18), Text(widget.settings.t('serverHistory'), style: const TextStyle(fontSize: 14)), const SizedBox(height: 12),
         if (filtered.isEmpty) Text(widget.settings.t('empty')),
-        for (final item in filtered) Card(color: Colors.white, elevation: 0, margin: const EdgeInsets.only(bottom: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          child: Padding(padding: const EdgeInsets.all(18), child: Row(children: [
-            const CircleAvatar(radius: 26, backgroundColor: NazraColors.lilac, child: Icon(Icons.history, color: NazraColors.violet)),
-            const SizedBox(width: 15), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.result.transcript, style: const TextStyle(color: NazraColors.ink, fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 5), Text(item.result.answer),
-              const SizedBox(height: 5), Text(historyTimestamp(item.askedAt), style: const TextStyle(fontSize: 12)),
+        for (final item in filtered) Padding(padding: const EdgeInsets.only(bottom: 12), child: NazraPanel(
+          padding: const EdgeInsets.all(14), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (item.result.frameIds.isNotEmpty)
+              NazraFrameImage(url: (widget.api ?? NazraApi(widget.settings.apiUrl)).frameImageUrl(item.result.frameIds.first),
+                width: 76, height: 76, radius: 18)
+            else
+              Container(width: 76, height: 76,
+                decoration: BoxDecoration(gradient: NazraGradients.describe, borderRadius: BorderRadius.circular(18)),
+                child: const Icon(Icons.chat_bubble_outline_rounded, color: Colors.white, size: 30)),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.result.transcript, style: const TextStyle(color: NazraColors.ink, fontSize: 17, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4), Text(item.result.answer, style: const TextStyle(fontSize: 15, height: 1.3)),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 6, children: [
+                NazraPill(label: historyTimestamp(item.askedAt), color: const Color(0xFF64748B), icon: Icons.schedule_rounded),
+                if (item.result.confidence > 0) NazraPill(label: '${(item.result.confidence * 100).round()}%',
+                  icon: Icons.verified_rounded,
+                  color: item.result.confidence >= .6 ? const Color(0xFF16A34A) : const Color(0xFFD97706)),
+              ]),
             ])),
           ]))),
       ]);
@@ -813,6 +1147,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController apiController;
   late final TextEditingController whipController;
   String? diagnostic;
+  bool checkingConnection = false;
+  int checkGeneration = 0;
   @override
   void initState() {
     super.initState();
@@ -822,20 +1158,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void dispose() { apiController.dispose(); whipController.dispose(); super.dispose(); }
   Future<void> _check() async {
+    if (checkingConnection) return;
     if (apiController.text.trim().isEmpty) {
       setState(() { diagnostic = widget.settings.t('configureServer'); });
       return;
     }
-    setState(() => diagnostic = widget.settings.t('connecting'));
+    final generation = ++checkGeneration;
+    final url = apiController.text.trim();
+    setState(() { checkingConnection = true; diagnostic = widget.settings.t('connecting'); });
     try {
-      final health = await (widget.api ?? NazraApi(apiController.text.trim())).health();
-      if (mounted) {
+      final health = await (widget.api ?? NazraApi(url)).health()
+        .timeout(const Duration(seconds: 15));
+      if (mounted && generation == checkGeneration && apiController.text.trim() == url) {
         setState(() => diagnostic = health.mock
           ? '${widget.settings.t('connectedReady')} (mock)' : widget.settings.t('connectedReady'));
       }
-    } catch (e) { if (mounted) setState(() => diagnostic = readableError(e, widget.settings.language)); }
+    } catch (e) {
+      if (mounted && generation == checkGeneration && apiController.text.trim() == url) {
+        setState(() => diagnostic = readableError(e, widget.settings.language));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          checkingConnection = false;
+          if (generation == checkGeneration && apiController.text.trim() != url) {
+            diagnostic = widget.settings.t('addressChanged');
+          }
+        });
+      }
+    }
   }
   Future<void> _save() async {
+    checkGeneration++;
     bool validUrl(String text) {
       if (text.isEmpty) return true;
       final uri = Uri.tryParse(text);
@@ -855,7 +1209,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onSelect: (index) { if (index == 0) Navigator.popUntil(context, (route) => route.isFirst);
         if (index == 1) Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(settings: widget.settings))); }),
     body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
-      Text(widget.settings.t('voiceSection'), style: const TextStyle(color: NazraColors.ink, fontSize: 22, fontWeight: FontWeight.bold)),
+      NazraSectionHeader(icon: Icons.record_voice_over_rounded, title: widget.settings.t('voiceSection')),
       const SizedBox(height: 10),
       Text(widget.settings.t('language'), style: const TextStyle(fontSize: 18)),
       const SizedBox(height: 12),
@@ -885,7 +1239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         widget.settings.speechRate = value.first; widget.settings.save();
       }),
       const SizedBox(height: 28),
-      Text(widget.settings.t('accessSection'), style: const TextStyle(color: NazraColors.ink, fontSize: 22, fontWeight: FontWeight.bold)),
+      NazraSectionHeader(icon: Icons.accessibility_new_rounded, title: widget.settings.t('accessSection')),
       const SizedBox(height: 10),
       Text('${widget.settings.t('textSize')}: ${(widget.settings.textScale * 100).round()}%'),
       Slider(value: widget.settings.textScale, min: 1, max: 1.5, divisions: 5, label: '${(widget.settings.textScale * 100).round()}%',
@@ -899,7 +1253,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SwitchListTile(title: Text(widget.settings.t('spokenStatus')), value: widget.settings.spokenStatus,
         onChanged: (value) { widget.settings.spokenStatus = value; widget.settings.save(); }),
       const SizedBox(height: 28),
-      Text(widget.settings.t('connectionSection'), style: const TextStyle(color: NazraColors.ink, fontSize: 22, fontWeight: FontWeight.bold)),
+      NazraSectionHeader(icon: Icons.wifi_tethering_rounded, title: widget.settings.t('connectionSection')),
       const SizedBox(height: 12),
       Text(widget.settings.t('phoneAddress'), style: const TextStyle(fontSize: 14)),
       const SizedBox(height: 12),
@@ -907,7 +1261,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const SizedBox(height: 16),
       TextField(controller: whipController, keyboardType: TextInputType.url, decoration: InputDecoration(labelText: widget.settings.t('whipUrl'), hintText: 'http://<computer-LAN-IP>:8889/phone/whip')),
       const SizedBox(height: 20), FilledButton(onPressed: _save, child: Text(widget.settings.t('save'))),
-      const SizedBox(height: 12), OutlinedButton(onPressed: _check, child: Text(widget.settings.t('check'))),
+      const SizedBox(height: 12), OutlinedButton(onPressed: checkingConnection ? null : _check, child: Text(widget.settings.t('check'))),
       if (diagnostic != null) Padding(padding: const EdgeInsets.only(top: 16), child: Semantics(liveRegion: true, child: Text(diagnostic!))),
     ])));
 }

@@ -12,6 +12,7 @@ import 'services/nazra_api.dart';
 import 'services/whip_publisher.dart';
 import 'services/speech_service.dart';
 import 'services/voice_commands.dart';
+import 'ui/face_guard.dart';
 import 'ui/nazra_design.dart';
 
 String spokenImageLanguage(String answer, String selected, String task) {
@@ -223,7 +224,8 @@ class _CaptureAnswerScreenState extends State<CaptureAnswerScreen> with WidgetsB
     body: SafeArea(child: ListView(padding: const EdgeInsets.all(18), children: [
       ExcludeSemantics(child: SizedBox(height: 220, child: ClipRRect(borderRadius: BorderRadius.circular(20),
         child: ColoredBox(color: Colors.black, child: ready
-          ? RTCVideoView(camera.renderer, mirror: false) : const Center(child: CircularProgressIndicator()))))),
+          ? FaceGuard(capture: camera.captureFrame, child: RTCVideoView(camera.renderer, mirror: false))
+          : const Center(child: CircularProgressIndicator()))))),
       Semantics(liveRegion: true, child: Text(widget.settings.t(ready ? 'cameraReady' : 'connecting'),
         textAlign: TextAlign.center)),
       const SizedBox(height: 16),
@@ -608,7 +610,8 @@ class _LiveDescriptionScreenState extends State<LiveDescriptionScreen> with Widg
     body: SafeArea(child: ListView(padding: const EdgeInsets.all(18), children: [
       ExcludeSemantics(child: SizedBox(height: 150, child: ClipRRect(borderRadius: BorderRadius.circular(20),
         child: ColoredBox(color: Colors.black, child: ready
-          ? RTCVideoView(camera.renderer, mirror: false) : const Center(child: CircularProgressIndicator()))))),
+          ? FaceGuard(capture: camera.captureFrame, child: RTCVideoView(camera.renderer, mirror: false))
+          : const Center(child: CircularProgressIndicator()))))),
       const SizedBox(height: 14),
       Semantics(liveRegion: true, child: Text(sessionId == null ? widget.settings.t('idle')
         : paused ? widget.settings.t('paused') : widget.settings.t('connected'),
