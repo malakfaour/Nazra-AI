@@ -10,8 +10,8 @@ class SpeechService extends ChangeNotifier {
   final FlutterTts _tts = FlutterTts();
   AudioPlayer? _playerInstance;
   AudioPlayer get _player => _playerInstance ??= AudioPlayer(); // created on first use
-  /// Backend address (set from the settings). Arabic is spoken by the laptop's Piper voice through POST /tts,
-  /// so it works on phones with no Arabic voice. If that fails, the phone's own voice is used.
+  /// Backend address (set from the settings). English and Arabic are spoken by the laptop's Piper voice through
+  /// POST /tts, so the phone needs no installed voice. If that fails, the phone's own voice is used.
   String serverUrl = '';
   int _generation = 0;
   int get speechEpoch => _generation;
@@ -57,9 +57,10 @@ class SpeechService extends ChangeNotifier {
 
   /// True when the server voice handled this utterance (played, or superseded by a newer one).
   Future<bool> _speakWithServer(String text, String language, double rate, int generation) async {
-    if (language != 'ar' || serverUrl.isEmpty) return false;
+    if (serverUrl.isEmpty) return false;
+    final lang = language == 'ar' ? 'ar' : 'en';
     try {
-      final wav = await NazraApi(serverUrl).tts(text, language);
+      final wav = await NazraApi(serverUrl).tts(text, lang);
       if (generation != _generation) return true;
       final player = _player;
       await player.setPlaybackRate((rate / 0.5).clamp(0.5, 2.0).toDouble());
