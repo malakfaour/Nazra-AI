@@ -367,7 +367,8 @@ class _LiveDescriptionScreenState extends State<LiveDescriptionScreen> with Widg
 
   Future<void> _poll() async {
     final id = sessionId;
-    if (id == null || polling || paused || closed || !wantsLive) return;
+    // Do not describe again while the last description is still being spoken: a new one would cut it off.
+    if (id == null || polling || paused || closed || !wantsLive || speaking) return;
     if (nextPollAt != null && DateTime.now().isBefore(nextPollAt!)) return;
     polling = true;
     final elapsed = Stopwatch()..start();

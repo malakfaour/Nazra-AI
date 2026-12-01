@@ -13,6 +13,9 @@ class SpeechService extends ChangeNotifier {
   /// Backend address (set from the settings). English and Arabic are spoken by the laptop's Piper voice through
   /// POST /tts, so the phone needs no installed voice. If that fails, the phone's own voice is used.
   String serverUrl = '';
+  /// Piper (laptop voice) is switched off: everything is spoken by the phone's own voice, as before.
+  /// Set to true to use POST /tts again (needs the Piper voices on the laptop).
+  static const bool useServerVoice = false;
   int _generation = 0;
   int get speechEpoch => _generation;
   bool speaking = false;
@@ -57,7 +60,7 @@ class SpeechService extends ChangeNotifier {
 
   /// True when the server voice handled this utterance (played, or superseded by a newer one).
   Future<bool> _speakWithServer(String text, String language, double rate, int generation) async {
-    if (serverUrl.isEmpty) return false;
+    if (!useServerVoice || serverUrl.isEmpty) return false;
     final lang = language == 'ar' ? 'ar' : 'en';
     try {
       final wav = await NazraApi(serverUrl).tts(text, lang);
@@ -69,7 +72,7 @@ class SpeechService extends ChangeNotifier {
       await player.play(BytesSource(wav, mimeType: 'audio/wav'));
       speaking = true;
       notifyListeners();
-      await finished;
+      await finished.timeout(const Duration(seconds: 90), onTimeout: () => PlayerState.stopped); // never hang
       return true;
     } catch (_) {
       return false; // server voice unavailable: fall back to the phone's voice
