@@ -7,6 +7,7 @@ POST /ingest/frame          image + timestamp + device id -> filter, OCR, labels
 POST /search                text + optional time range + k -> frames with a 0-1 hybrid score
 GET  /frames/{id}/image     the stored JPEG (?thumb=1 for the thumbnail)
 GET  /frames                recent frames for the dashboard timeline
+POST /tts                   {text, language: en|ar} -> audio/wav (Piper, runs on this laptop)
 GET  /health
 """
 import io
@@ -22,7 +23,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from pydantic import BaseModel, Field
@@ -32,6 +33,7 @@ import face_blur
 from frame_filter import FrameFilter
 from retention import start_background
 from search import rank
+from tts import PiperTTS, TTSUnavailable
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("uvicorn.error")
@@ -47,6 +49,11 @@ class SearchRequest(BaseModel):
     # Optional: the question as spoken (e.g. Arabic). "text" (English) is used for CLIP, "text_original" is also
     # matched against the OCR text. Missing or equal to "text": nothing changes.
     text_original: str | None = None
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000)
+    language: str = "en"
 
 
 def _parse_time(value: str | None) -> datetime:
@@ -66,7 +73,7 @@ def _frame_json(f: dict) -> dict:
             "thumb_url": f"/frames/{f['id']}/image?thumb=1"}
 
 
-def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> FastAPI:
+def create_app(analyzer=None, store=None, storage_dir: Path | None = None, tts=None) -> FastAPI:
     load_dotenv(ROOT / ".env")
     max_side = int(os.getenv("FRAME_JPEG_MAX_SIDE", "960"))
     storage = Path(storage_dir) if storage_dir else (ROOT / os.getenv("FRAME_STORAGE_DIR", "./data/frames")).resolve()
@@ -80,6 +87,9 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
         from store import PgStore
         store = PgStore()
 
+    if tts is None:
+        tts = PiperTTS()
+
     filters: dict[str, FrameFilter] = {}
     busy = threading.Lock()  # one frame at a time; skip instead of queueing if the CPU is behind
 
@@ -87,6 +97,8 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
     async def lifespan(_app):
         if hasattr(analyzer, "warmup"):
             analyzer.warmup()  # load models at start so the first frame is not slow
+        if hasattr(tts, "warmup"):
+            log.info("NAZRA_TTS voices loaded: %s", tts.warmup() or "none (see README: voices)")
         stop = start_background(store, float(os.getenv("FRAME_RETENTION_HOURS", "4")), storage,
                                 float(os.getenv("RETENTION_INTERVAL_S", "300")))
         try:
@@ -101,6 +113,17 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None) -> Fa
     @app.get("/health")
     def health():
         return {"status": "ok"}
+
+    @app.post("/tts")
+    def text_to_speech(req: TTSRequest):
+        if not req.text.strip():
+            raise HTTPException(422, "text is empty")
+        try:
+            wav = tts.synthesize(req.text, req.language)
+        except TTSUnavailable as e:
+            log.error("NAZRA_TTS unavailable: %s", e)
+            raise HTTPException(503, str(e))
+        return Response(wav, media_type="audio/wav")
 
     @app.post("/ingest/frame")
     def ingest_frame(image: UploadFile = File(...), timestamp: str | None = Form(None),
