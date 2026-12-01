@@ -21,7 +21,7 @@ Malak's /ask  ------------POST /search------------------------->|  search.py    
 | `frame_filter.py` | Blur check (Laplacian variance) and near-duplicate check (perceptual hash) |
 | `search.py` | Hybrid ranking: CLIP similarity + fuzzy match on OCR text and labels |
 | `store.py`, `schema.sql` | Postgres access and the `frames` table |
-| `tts.py` | Piper text to speech behind `POST /tts` |
+| `tts.py` / `supertonic_helper.py` | Supertonic (or Piper) text to speech behind `POST /tts` |
 | `retention.py` | Background job that deletes rows and files older than `FRAME_RETENTION_HOURS` |
 | `grabber.py` | Reads the RTSP stream (or a video file) at about 1 frame per second and posts frames to the API |
 | `evaluate.py`, `label_probs.py` | Speed and search-quality tests; label tuning helper |
@@ -84,21 +84,34 @@ the OCR text (the better one counts). Missing or equal to `text`: nothing change
 `/search` with a blank `text`, or `"order": "recent"`, returns the newest `k` frames with score 1.0 (for questions about
 what is in front of the user right now).
 
-## Text to speech (Piper)
+## Text to speech
 
-`POST /tts` with `{"text": "...", "language": "en" | "ar"}` returns a WAV (`audio/wav`). It runs on the laptop, so the phone
-needs no installed Arabic voice. Send it only text that already passed the safety filter. Max 1000 characters.
-Without the voice files it answers 503 and the rest of the API is unaffected.
+`POST /tts` with `{"text": "...", "language": "en" | "ar"}` returns a WAV (`audio/wav`), made on the laptop so the phone
+needs no installed voice. Send it only text that already passed the safety filter. Max 1000 characters; longer answers are
+split into chunks of at most 200 characters (sentence, then clause, then word boundaries) and spoken in order, so nothing
+is cut off. Without the voice files it answers 503 and the rest of the API is unaffected.
 
+**Supertonic 3 (default, `TTS_ENGINE=supertonic`).** English, Arabic and 29 more languages. Put the model in `models/supertonic`
+(not in git): `onnx/` (the `*.onnx`, `tts.json`, `unicode_indexer.json` files) and `voice_styles/` (`M1.json` ...).
 ```powershell
-pip install piper-tts
-mkdir models\piper
-cd models\piper
-python -m piper.download_voices en_US-lessac-medium ar_JO-kareem-medium
+git clone https://github.com/supertone-inc/supertonic D:\projects\supertonic
+cd D:\projects\supertonic
+python -m pip install huggingface_hub
+hf download supertone-oss-archive/supertonic-3 --revision aafc6e32416a594460b32413efc49d7fe4ce6d46 --local-dir assets
+xcopy assets\onnx D:\projects\Nazra-AI\models\supertonic\onnx\ /E /I
+xcopy assets\voice_styles D:\projects\Nazra-AI\models\supertonic\voice_styles\ /E /I
 ```
-Voices are loaded once at start-up from `TTS_VOICES_DIR` (default `models/piper` (from the repo root), not in git). Quick check:
+The vision venv needs only `numpy` and `onnxruntime` (already there). `TTS_VOICE` (default `M1`), `TTS_SPEED` (1.05) and
+`TTS_STEPS` (8) are optional. Weights: OpenRAIL-M license; `supertonic_helper.py` is the MIT sample code, unchanged.
+
+**Piper (`TTS_ENGINE=piper`).** `pip install piper-tts`, then
+`python -m piper.download_voices en_US-lessac-medium ar_JO-kareem-medium` inside `models\piper` (`TTS_VOICES_DIR`).
+
+Voices load once at start-up. Quick check from PowerShell (Arabic text must be UTF-8 bytes, so use the Python or
+`Invoke-RestMethod` form, not `curl.exe -d`):
 ```powershell
-curl.exe -X POST http://localhost:8001/tts -H "Content-Type: application/json" -d "{\"text\":\"hello\",\"language\":\"en\"}" -o hello.wav
+$b = @{ text = "I saw the chair twenty nine minutes ago"; language = "en" } | ConvertTo-Json
+Invoke-RestMethod -Uri http://localhost:8001/tts -Method Post -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($b)) -OutFile hello.wav
 ```
 
 ## How it works
@@ -130,7 +143,7 @@ curl.exe -X POST http://localhost:8001/tts -H "Content-Type: application/json" -
 | `FRAME_JPEG_MAX_SIDE` | 960 | longest side of stored images |
 | `FRAME_STORAGE_DIR` | `./data/frames` | where JPEGs go (relative to the repo root) |
 | `FRAME_RETENTION_HOURS` / `RETENTION_INTERVAL_S` | 4 / 300 | retention limit / how often the job runs |
-| `TTS_VOICES_DIR` | `models/piper` (from the repo root) | folder with the Piper voice files (`/tts`) |
+| `TTS_ENGINE` / `TTS_SUPERTONIC_DIR` / `TTS_VOICES_DIR` | supertonic / `models/supertonic` / `models/piper` | text to speech engine and where its files are (from the repo root) |
 | `FRAME_MIN_SHARPNESS` | 60 | frames below this are `blurry` |
 | `FRAME_DUP_DISTANCE` / `FRAME_DUP_MAX_AGE_S` | 6 / 20 | duplicate sensitivity / maximum seconds to suppress an unchanged scene |
 | `FRAME_SEND_MAX_AGE_S` | 30 | discard queued frames older than this before upload |

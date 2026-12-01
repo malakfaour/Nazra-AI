@@ -75,3 +75,61 @@ def test_piper_reports_a_missing_voice_file(tmp_path):
     with pytest.raises(tts.TTSUnavailable):
         tts.PiperTTS(tmp_path).synthesize("hello", "en")
     assert tts.PiperTTS(tmp_path).warmup() == []
+
+
+def test_split_keeps_every_word_and_respects_the_limit():
+    ar = "\u0631\u0623\u064a\u062a \u0627\u0644\u0643\u0631\u0633\u064a"
+    text = " ".join([ar] * 60)  # one very long sentence, no punctuation at all
+    chunks = tts.split_text(text, max_len=100)
+    assert all(len(c) <= 100 for c in chunks) and len(chunks) > 1
+    assert " ".join(chunks).split() == text.split()
+
+
+def test_split_uses_arabic_question_mark_and_comma():
+    a, b, c = "\u0645\u0627 \u0647\u0648", "\u0647\u0630\u0627", "\u0646\u0639\u0645"
+    assert tts.split_text(f"{a}\u061f {b}\u060c {c}.", max_len=8) == [f"{a}\u061f", f"{b}\u060c", f"{c}."]
+    assert tts.split_text("One. Two! Three?") == ["One. Two! Three?"]  # short sentences are packed together
+    assert tts.split_text("   ") == []
+
+
+def test_split_handles_a_single_word_longer_than_the_limit():
+    chunks = tts.split_text("x" * 250, max_len=100)
+    assert "".join(chunks) == "x" * 250 and all(len(c) <= 100 for c in chunks)
+
+
+def test_wav_bytes_is_a_valid_mono_16_bit_wav():
+    import numpy as np
+
+    data = tts.wav_bytes(np.array([0.0, 0.5, -0.5, 2.0], dtype=np.float32), 24000)
+    with wave.open(io.BytesIO(data)) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == (1, 2, 24000, 4)
+
+
+def test_supertonic_reports_missing_files(tmp_path):
+    engine = tts.SupertonicTTS(tmp_path)
+    assert engine.warmup() == []
+    with pytest.raises(tts.TTSUnavailable):
+        engine.synthesize("hello", "en")
+
+
+def test_supertonic_speaks_every_chunk_in_order(tmp_path):
+    import numpy as np
+
+    class FakeEngine:
+        sample_rate = 1000
+
+        def __init__(self):
+            self.heard = []
+
+        def __call__(self, text, lang, style, steps, speed):
+            self.heard.append((text, lang))
+            return np.ones((1, 1500), np.float32) * 0.1, np.array([1.0])  # 1.0 s of audio, 1500 samples
+
+    engine = tts.SupertonicTTS(tmp_path)
+    engine._engine, engine._style = FakeEngine(), object()
+    text = ". ".join(["word " * 30] * 3)  # three sentences of about 150 characters: three chunks
+    data = engine.synthesize(text, "ar")
+    assert [h[1] for h in engine._engine.heard] == ["ar"] * 3
+    with wave.open(io.BytesIO(data)) as w:
+        # 3 x 1.0 s of speech (trimmed to the reported duration) + 2 pauses of 0.25 s
+        assert w.getnframes() == 3 * 1000 + 2 * int(tts.PAUSE_S * 1000)

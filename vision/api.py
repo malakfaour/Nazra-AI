@@ -7,7 +7,7 @@ POST /ingest/frame          image + timestamp + device id -> filter, OCR, labels
 POST /search                text + optional time range + k -> frames with a 0-1 hybrid score
 GET  /frames/{id}/image     the stored JPEG (?thumb=1 for the thumbnail)
 GET  /frames                recent frames for the dashboard timeline
-POST /tts                   {text, language: en|ar} -> audio/wav (Piper, runs on this laptop)
+POST /tts                   {text, language: en|ar} -> audio/wav (Supertonic or Piper, runs on this laptop)
 GET  /health
 """
 import io
@@ -33,7 +33,7 @@ import face_blur
 from frame_filter import FrameFilter
 from retention import start_background
 from search import rank
-from tts import PiperTTS, TTSUnavailable
+from tts import TTSUnavailable, make_tts
 
 ROOT = Path(__file__).resolve().parent.parent
 log = logging.getLogger("uvicorn.error")
@@ -88,7 +88,7 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None, tts=N
         store = PgStore()
 
     if tts is None:
-        tts = PiperTTS()
+        tts = make_tts()
 
     filters: dict[str, FrameFilter] = {}
     busy = threading.Lock()  # one frame at a time; skip instead of queueing if the CPU is behind
@@ -118,8 +118,11 @@ def create_app(analyzer=None, store=None, storage_dir: Path | None = None, tts=N
     def text_to_speech(req: TTSRequest):
         if not req.text.strip():
             raise HTTPException(422, "text is empty")
+        started = time.perf_counter()
         try:
             wav = tts.synthesize(req.text, req.language)
+            log.info("NAZRA_TTS language=%s chars=%d bytes=%d seconds=%.2f", req.language, len(req.text), len(wav),
+                     time.perf_counter() - started)
         except TTSUnavailable as e:
             log.error("NAZRA_TTS unavailable: %s", e)
             raise HTTPException(503, str(e))
