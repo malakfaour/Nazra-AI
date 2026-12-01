@@ -52,6 +52,7 @@ class AppSettings extends ChangeNotifier {
     spokenStatus = p.getBool('spokenStatus') ?? spokenStatus;
     largeControls = p.getBool('largeControls') ?? largeControls;
     textScale = p.getDouble('textScale') ?? textScale;
+    SpeechService.instance.serverUrl = apiUrl;
     notifyListeners();
   }
   Future<void> save() async {
@@ -67,6 +68,7 @@ class AppSettings extends ChangeNotifier {
     await p.setBool('spokenStatus', spokenStatus);
     await p.setBool('largeControls', largeControls);
     await p.setDouble('textScale', textScale);
+    SpeechService.instance.serverUrl = apiUrl;
     notifyListeners();
   }
   String t(String key) => labels[key]?[language] ?? key;

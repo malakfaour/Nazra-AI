@@ -17,8 +17,9 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
-from . import camera_modes, history, memory_view, pipeline, safety, stt
+from . import camera_modes, history, memory_view, pipeline, safety, stt, tts
 from .config import settings
 from .events import hub, now_iso
 from .schemas import AskResponse, HealthResponse, QAItem
@@ -128,6 +129,23 @@ async def transcribe_command(
     log.info("NAZRA_VOICE transcribe bytes=%d requested_language=%s detected_language=%s chars=%d duration=%.2fs",
              len(data), language, detected, len(text), time.perf_counter() - started)
     return {"text": text, "language": detected if detected in {"en", "ar"} else "en"}
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1000)
+    language: Literal["en", "ar"] = "en"
+
+
+@app.post("/tts", tags=["voice"], response_class=Response, responses={200: {"content": {"audio/wav": {}}}})
+async def text_to_speech(req: TTSRequest) -> Response:
+    """Speak an answer with Piper (runs on this laptop, so the phone needs no installed voice)."""
+    if not req.text.strip():
+        raise HTTPException(422, "text is empty")
+    try:
+        wav = await tts.synthesize(req.text, req.language)
+    except tts.TTSUnavailable as e:
+        raise HTTPException(e.status, e.detail) from e
+    return Response(content=wav, media_type="audio/wav")
 
 
 @app.post("/capture/analyze", response_model=AskResponse, tags=["camera"])
