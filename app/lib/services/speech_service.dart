@@ -1,11 +1,18 @@
 import 'package:flutter/foundation.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'nazra_api.dart';
 
 /// One TTS queue for explicit answers, live descriptions, and short status cues.
 class SpeechService extends ChangeNotifier {
   SpeechService._();
   static final SpeechService instance = SpeechService._();
   final FlutterTts _tts = FlutterTts();
+  AudioPlayer? _playerInstance;
+  AudioPlayer get _player => _playerInstance ??= AudioPlayer(); // created on first use
+  /// Backend address (set from the settings). Arabic is spoken by the laptop's Piper voice through POST /tts,
+  /// so it works on phones with no Arabic voice. If that fails, the phone's own voice is used.
+  String serverUrl = '';
   int _generation = 0;
   int get speechEpoch => _generation;
   bool speaking = false;
@@ -28,6 +35,9 @@ class SpeechService extends ChangeNotifier {
     }
     try {
       await _tts.stop();
+      await _playerInstance?.stop();
+      if (generation != _generation) return;
+      if (await _speakWithServer(text, language, rate, generation)) return;
       if (generation != _generation) return;
       await _tts.awaitSpeakCompletion(true);
       await _tts.setLanguage(language == 'ar' ? 'ar' : 'en-US');
@@ -45,6 +55,26 @@ class SpeechService extends ChangeNotifier {
     }
   }
 
+  /// True when the server voice handled this utterance (played, or superseded by a newer one).
+  Future<bool> _speakWithServer(String text, String language, double rate, int generation) async {
+    if (language != 'ar' || serverUrl.isEmpty) return false;
+    try {
+      final wav = await NazraApi(serverUrl).tts(text, language);
+      if (generation != _generation) return true;
+      final player = _player;
+      await player.setPlaybackRate((rate / 0.5).clamp(0.5, 2.0).toDouble());
+      final finished = player.onPlayerStateChanged
+          .firstWhere((s) => s == PlayerState.completed || s == PlayerState.stopped);
+      await player.play(BytesSource(wav, mimeType: 'audio/wav'));
+      speaking = true;
+      notifyListeners();
+      await finished;
+      return true;
+    } catch (_) {
+      return false; // server voice unavailable: fall back to the phone's voice
+    }
+  }
+
   Future<void> repeat() async {
     final answer = lastAnswer;
     if (answer != null) await speak(answer, lastLanguage, lastRate);
@@ -56,6 +86,7 @@ class SpeechService extends ChangeNotifier {
     explicitAnswerActive = false;
     notifyListeners();
     await _tts.stop();
+    await _playerInstance?.stop();
   }
 
   Future<void> pause() async {
@@ -63,6 +94,7 @@ class SpeechService extends ChangeNotifier {
     speaking = false;
     notifyListeners();
     await _tts.pause();
+    await _playerInstance?.pause();
   }
 
   Future<void> resume() async {

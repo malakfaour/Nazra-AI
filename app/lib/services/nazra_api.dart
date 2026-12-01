@@ -173,6 +173,14 @@ class NazraApi {
     (await _dio.post<Map<String, dynamic>>('$baseUrl/live/$id/resume')).data!);
   Future<void> stopLive(String id) async { await _dio.delete<void>('$baseUrl/live/$id'); }
 
+  /// Piper text to speech on the laptop (POST /tts): a WAV the phone can play without any installed voice.
+  Future<Uint8List> tts(String text, String language) async {
+    final response = await _dio.post<List<int>>('$baseUrl/tts',
+      data: {'text': text, 'language': language},
+      options: Options(responseType: ResponseType.bytes, receiveTimeout: const Duration(seconds: 30)));
+    return Uint8List.fromList(response.data!);
+  }
+
   Future<String> transcribe(String audioPath, String language) async {
     final body = FormData.fromMap({
       'audio': await MultipartFile.fromFile(audioPath, filename: 'command.wav',

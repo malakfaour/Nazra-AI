@@ -21,6 +21,7 @@ Malak's /ask  ------------POST /search------------------------->|  search.py    
 | `frame_filter.py` | Blur check (Laplacian variance) and near-duplicate check (perceptual hash) |
 | `search.py` | Hybrid ranking: CLIP similarity + fuzzy match on OCR text and labels |
 | `store.py`, `schema.sql` | Postgres access and the `frames` table |
+| `tts.py` | Piper text to speech behind `POST /tts` |
 | `retention.py` | Background job that deletes rows and files older than `FRAME_RETENTION_HOURS` |
 | `grabber.py` | Reads the RTSP stream (or a video file) at about 1 frame per second and posts frames to the API |
 | `evaluate.py`, `label_probs.py` | Speed and search-quality tests; label tuning helper |
@@ -83,6 +84,23 @@ the OCR text (the better one counts). Missing or equal to `text`: nothing change
 `/search` with a blank `text`, or `"order": "recent"`, returns the newest `k` frames with score 1.0 (for questions about
 what is in front of the user right now).
 
+## Text to speech (Piper)
+
+`POST /tts` with `{"text": "...", "language": "en" | "ar"}` returns a WAV (`audio/wav`). It runs on the laptop, so the phone
+needs no installed Arabic voice. Send it only text that already passed the safety filter. Max 1000 characters.
+Without the voice files it answers 503 and the rest of the API is unaffected.
+
+```powershell
+pip install piper-tts
+mkdir models\piper
+cd models\piper
+python -m piper.download_voices en_US-lessac-medium ar_JO-kareem-medium
+```
+Voices are loaded once at start-up from `TTS_VOICES_DIR` (default `models/piper` (from the repo root), not in git). Quick check:
+```powershell
+curl.exe -X POST http://localhost:8001/tts -H "Content-Type: application/json" -d "{\"text\":\"hello\",\"language\":\"en\"}" -o hello.wav
+```
+
 ## How it works
 
 - **Capture.** `grabber.py` asks FFmpeg for about one frame per second. Only the newest frame is kept while the API is
@@ -112,6 +130,7 @@ what is in front of the user right now).
 | `FRAME_JPEG_MAX_SIDE` | 960 | longest side of stored images |
 | `FRAME_STORAGE_DIR` | `./data/frames` | where JPEGs go (relative to the repo root) |
 | `FRAME_RETENTION_HOURS` / `RETENTION_INTERVAL_S` | 4 / 300 | retention limit / how often the job runs |
+| `TTS_VOICES_DIR` | `models/piper` (from the repo root) | folder with the Piper voice files (`/tts`) |
 | `FRAME_MIN_SHARPNESS` | 60 | frames below this are `blurry` |
 | `FRAME_DUP_DISTANCE` / `FRAME_DUP_MAX_AGE_S` | 6 / 20 | duplicate sensitivity / maximum seconds to suppress an unchanged scene |
 | `FRAME_SEND_MAX_AGE_S` | 30 | discard queued frames older than this before upload |
